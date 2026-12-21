@@ -5,8 +5,7 @@
 Module-local Protocol (``BraintrustClientPort``) plus a thin wrapper
 (``_RealBraintrustClient``) that absorbs ``EvalCase`` construction and
 ``EvalAsync`` invocation. The adapter speaks the port; the wrapper
-speaks the SDK. See ``docs/architecture.md`` "Adapter Testability
-Pattern".
+speaks the SDK.
 """
 
 from __future__ import annotations

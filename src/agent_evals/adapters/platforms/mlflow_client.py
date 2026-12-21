@@ -15,9 +15,7 @@ configured session). The wrapper absorbs:
 
 This is an **adapter-internal seam**, not a hexagonal port. Each
 platform adapter has its own module-local seam — ports are NOT
-unified across Langfuse, MLflow, and Braintrust. See
-`docs/architecture.md` "Adapter Testability Pattern" for the structural
-recipe.
+unified across Langfuse, MLflow, and Braintrust.
 """
 
 from __future__ import annotations

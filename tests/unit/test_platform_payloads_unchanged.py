@@ -399,5 +399,5 @@ class TestNoAdapterParsesAPayloadForTheVerdict:
                 f"{sdk_type}(...) at line {call.lineno} is built from {kwargs}, "
                 f"expected exactly {allowed_kwargs}. A new field here changes "
                 "what the platform receives; the verdict is kept in-process "
-                "instead (design.md Decision 1)."
+                "instead."
             )

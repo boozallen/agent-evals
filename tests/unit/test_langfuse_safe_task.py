@@ -12,6 +12,7 @@ misbehaving user task. Each test class names the property it covers.
 
 import asyncio
 import functools
+import inspect
 
 import pytest
 
@@ -388,8 +389,9 @@ class TestSafeTaskAsyncCoroutineDefense:
 
     @pytest.mark.asyncio
     async def test_async_marked_callable_returning_non_coroutine(self):
-        """Some decorators set ``_is_coroutine`` to spoof async detection but
-        return a plain value. The wrapper must not blindly await the result.
+        """A plain function marked as a coroutine function (``inspect.markcoroutinefunction``,
+        as some decorators do) passes async detection but returns a plain value. The
+        wrapper must not blindly await the result.
         """
         adapter = _new_adapter()
         errors: dict[int, str] = {}
@@ -398,11 +400,8 @@ class TestSafeTaskAsyncCoroutineDefense:
         def forged(input_value):
             return f"plain-{input_value}"
 
-        # asyncio uses an internal marker to identify coroutine functions; setting
-        # it on a plain function makes iscoroutinefunction return True without
-        # changing what the function actually does.
-        forged._is_coroutine = asyncio.coroutines._is_coroutine
-        assert asyncio.iscoroutinefunction(forged)
+        inspect.markcoroutinefunction(forged)
+        assert inspect.iscoroutinefunction(forged)
 
         wrapped = adapter._make_safe_task(forged, errors, durations)
         item = {"input": "x"}

@@ -26,7 +26,7 @@ users subclass it, implement `run_case`, and optionally override `setup`
 Each capability compiles into a *list* of ``(dataset, scorers)``
 groups (see ``benchmark/loader.py``). Within a capability, groups run
 **sequentially** so the user's ``n_parallel_runs`` knob
-stays an honest "≤N LLM calls in flight" cap. After all groups for a
+stays an honest "at most N runs in flight" cap. After all groups for a
 capability finish, we merge their ``EvalResult`` objects into a single
 ``EvalResult`` whose per-scorer denominators reflect only the examples
 that actually scored under each scorer.
@@ -197,7 +197,7 @@ class BenchmarkRunner:
 
     Within a single ``run_eval_async`` call, ``EvalConfig`` controls
     test-level parallelism. Sequential group execution preserves the
-    user-visible "≤ ``n_parallel_runs`` LLM calls in flight" contract.
+    user-visible "at most ``n_parallel_runs`` runs in flight" contract.
     """
 
     def __init__(

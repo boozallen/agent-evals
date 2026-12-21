@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+from datetime import UTC, datetime
 
 import pytest
 
@@ -21,9 +22,28 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+class _OneInstant(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 1, 1, 12, 0, 0, tzinfo=UTC).astimezone(tz)
+
+
+@pytest.fixture(autouse=True)
+def _report_rendered_at_one_instant(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if "real_report_clock" not in request.keywords:
+        monkeypatch.setattr("agent_evals.benchmark.report.datetime", _OneInstant)
+
+
 @pytest.fixture(autouse=True)
 def _encryption_key_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Inject a random encryption key for all tests."""
+    """Turn encryption on and inject a random key for all tests.
+
+    Tests of the encryption-off path clear ``FOUNDRY_EVALS_ENABLE_ENCRYPTION``
+    themselves.
+    """
+    monkeypatch.setenv("FOUNDRY_EVALS_ENABLE_ENCRYPTION", "true")
     monkeypatch.setenv("FOUNDRY_EVALS_ENCRYPTION_KEY", os.urandom(32).hex())
 
 

@@ -32,12 +32,6 @@ class MyAgent(BaseAgent):
         )
 ```
 
-Install the extra:
-
-```bash
-uv add "agent-evals[langchain]"
-```
-
 ### Strands
 
 ```python
@@ -138,7 +132,7 @@ TaskResult(
 - Normalized messages land under `context["outputs"]` — the key all trajectory scorers read.
 - `output` defaults to the last assistant message's text content — so text scorers (`Levenshtein`, `ExactMatch`, `Factuality`) work without extra setup.
 
-`**context` is the uniform extensibility slot. Scorer-specific data — `final_state=` for `StateMatch`, `reference_outputs=` for trajectory comparison, or anything a custom scorer reads — goes here. The user at the call site is the only place that knows which scorers will run, so scorer-vocabulary keys live at the call site.
+`**context` is the uniform extensibility slot. Scorer-specific data about the run — `final_state=` for `StateMatch`, or anything a custom scorer reads from the task result — goes here. The reference trajectory for trajectory scorers is not run data: it goes on the expected side, `ExpectedResult(expected="", context={"reference_outputs": [...]})`, which is where every `ToolCall*` and agentevals scorer reads it. The user at the call site is the only place that knows which scorers will run, so scorer-vocabulary keys live at the call site.
 
 ---
 
@@ -190,9 +184,9 @@ def <framework>_to_openai(messages: Any) -> list[dict]:
 - [ ] Your function takes one argument (the native messages) and returns `list[dict]`.
 - [ ] It raises `TypeError` if given the wrong shape (silent wrong-score is worse than a clear error).
 - [ ] Tests exist in `tests/unit/adapters/converters/test_<framework>.py` covering: text messages, tool calls, tool results, shape-error behavior, and an integration assertion that `TaskResult.from_messages(<framework>_to_openai(...))` produces the expected `TaskResult` shape.
-- [ ] You re-exported `<framework>_to_openai` from `src/agent_evals/adapters/converters/__init__.py` (add a lazy `__getattr__` branch if the module has an optional dependency).
-- [ ] You added the function name to `src/agent_evals/__init__.py`'s `__all__` and `__getattr__` if you want users to import it from the package root.
-- [ ] If your framework requires an external library, add it as an optional extra in `pyproject.toml` under `[project.optional-dependencies].<framework>` and gate the import at the top of your module with a helpful `ImportError`.
+- [ ] You re-exported `<framework>_to_openai` from [`src/agent_evals/adapters/converters/__init__.py`](../../../src/agent_evals/adapters/converters/__init__.py) (add a lazy `__getattr__` branch if the module has an optional dependency).
+- [ ] You added the function name to [`src/agent_evals/__init__.py`](../../../src/agent_evals/__init__.py)'s `__all__` and `__getattr__` if you want users to import it from the package root.
+- [ ] If your framework requires an external library, add it as an optional extra in [`pyproject.toml`](../../../pyproject.toml) under `[project.optional-dependencies].<framework>` and gate the import at the top of your module with a helpful `ImportError`.
 
 ### Optional dependencies
 
@@ -213,7 +207,7 @@ try:
 except ImportError as _err:  # pragma: no cover
     raise ImportError(
         "<framework> converter requires the 'myframework' extra. "
-        "Install with: pip install 'agent-evals[myframework]'."
+        "Install with: uv add 'agent-evals[myframework]'."
     ) from _err
 ```
 
@@ -222,14 +216,6 @@ Users who install `agent-evals` without your extra can still use every other con
 ---
 
 ## Error messages you might see
-
-### `ImportError: LangChain converter requires the 'langchain' extra`
-
-You imported the converter module without installing the extra. Fix:
-
-```bash
-uv add "agent-evals[langchain]"
-```
 
 ### `TypeError: strands_to_openai expects a list of Strands Message dicts; got str`
 

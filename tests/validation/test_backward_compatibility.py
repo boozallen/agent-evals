@@ -293,13 +293,13 @@ def test_every_public_name_resolves():
 
 
 def test_public_api_matches_audit_keep_list():
-    """``agent_evals.__all__`` matches the issue-198 KEEP list exactly.
+    """``agent_evals.__all__`` matches the audited KEEP list exactly.
 
     Companion to the negative drop tests: this positive whitelist catches
     *accidental further shrinkage* of the public surface (e.g., a refactor
     that drops ``BaseAgent`` or ``EvalExample`` without an audit). Adding
-    a name here without an issue + rationale fails CONTRIBUTING.md's
-    "Adding to ``__all__``" checklist.
+    a name here without a documented user need and a rationale fails the
+    "Adding to ``__all__``" checklist in the contributor guide.
     """
     expected_keeps = {
         # Entry points
@@ -334,32 +334,32 @@ def test_public_api_matches_audit_keep_list():
     extra = actual - expected_keeps
     assert not missing and not extra, (
         f"agent_evals.__all__ drift: missing={sorted(missing)} extra={sorted(extra)}. "
-        f"Per CONTRIBUTING.md, additions need an audit + CLAUDE.md rationale; "
-        f"removals need an issue + sister-repo evidence."
+        f"Additions need a documented user need and a per-name rationale; "
+        f"removals need a major-version release and migration guidance."
     )
 
 
-def test_public_api_drops_unused_surface_per_issue_198():
-    """Names dropped by issue #198 must NOT be in agent_evals.__all__.
+def test_public_api_drops_unused_surface():
+    """Names dropped by the public-API audit must NOT be in agent_evals.__all__.
 
-    Issue #198 audited every name in __all__ against import statements
-    across 5 sister projects + 7 .scratch projects. Names with zero
+    The audit checked every name in __all__ against import statements
+    in the known consumer projects. Names with zero
     verified consumers fail the "documented user need" test and were
     dropped from the public surface. Each remains reachable from its
     owning module (core.types, core.ports, adapters.<family>) for the
     rare advanced case; the audit removed only the package-root
     re-export.
 
-    Spec 023's 5 default registries (originally added without
-    demonstrated user need) were renamed without the `default_` prefix
-    by spec 027; this test asserts they're gone from the public
+    The five default registries (originally added without
+    demonstrated user need) were later renamed without the `default_`
+    prefix; this test asserts they're gone from the public
     surface entirely. The Protocol types (AdapterRegistry,
     PreconditionApplier, BenchmarkConfigReader) are reachable from
     core.ports; concrete adapter classes (StateCheckParser, etc.) are
     reachable from their family modules.
     """
     dropped_names = {
-        # Side-effecting wrapper removed by spec 031; run_benchmark_async is now public.
+        # Side-effecting wrapper removed when run_benchmark_async became public.
         "run_and_report_async",
         "write_report",
         # Config types users accept as defaults.
@@ -385,15 +385,15 @@ def test_public_api_drops_unused_surface_per_issue_198():
 
     still_public = sorted(name for name in dropped_names if name in agent_evals.__all__)
     assert not still_public, (
-        f"Names dropped by issue #198 are still in __all__: {still_public}. "
+        f"Names dropped by the public-API audit are still in __all__: {still_public}. "
         f"Currently in __all__: {agent_evals.__all__}"
     )
 
 
-def test_dropped_names_unreachable_from_package_root_per_issue_198():
-    """Names dropped by issue #198 must raise AttributeError on package-root access.
+def test_dropped_names_unreachable_from_package_root():
+    """Names dropped by the public-API audit must raise AttributeError on package-root access.
 
-    Companion to ``test_public_api_drops_unused_surface_per_issue_198``: the
+    Companion to ``test_public_api_drops_unused_surface``: the
     audit's contract is a *runtime* removal, not just an ``__all__``
     membership change. Without this test, a contributor restoring any of
     these names to ``_LAZY`` (without re-adding to ``__all__``) would
@@ -428,16 +428,16 @@ def test_dropped_names_unreachable_from_package_root_per_issue_198():
         except AttributeError:
             pass
     assert not still_resolvable, (
-        f"Names dropped by issue #198 still resolve via getattr(agent_evals, ...): "
+        f"Names dropped by the public-API audit still resolve via getattr(agent_evals, ...): "
         f"{still_resolvable}. Likely cause: name was removed from __all__ but "
         f"left in agent_evals/__init__.py:_LAZY."
     )
 
 
 def test_public_api_drops_register_parse_list_free_functions():
-    """The -9 names removed by spec 023 must NOT be importable from agent_evals.
+    """The nine register/parse/list free functions must NOT be importable from agent_evals.
 
-    Zero downstream consumers of these names per the spec 023 audit;
+    Zero downstream consumers of these names per the public-API audit;
     they were aspirational public API that no one used. The free
     functions exist only as bound methods on the corresponding
     <family>_registry instances.
@@ -459,12 +459,12 @@ def test_public_api_drops_register_parse_list_free_functions():
     for name in removed_names:
         assert name not in agent_evals.__all__, (
             f"{name!r} should be removed from agent_evals.__all__ per "
-            f"spec 023. Found in: {agent_evals.__all__}"
+            f"the public-API audit. Found in: {agent_evals.__all__}"
         )
 
 
 def test_run_benchmark_async_is_public_and_pure():
-    """031: run_benchmark_async is the public benchmark entry point."""
+    """run_benchmark_async is the public benchmark entry point."""
     import agent_evals
 
     assert "run_benchmark_async" in agent_evals.__all__

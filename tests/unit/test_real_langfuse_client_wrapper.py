@@ -13,9 +13,9 @@ object (a ``SimpleNamespace`` — not a ``Mock``) so that:
 - The straightforward delegations (``auth_check``, ``run_experiment``)
   are pinned to actually delegate.
 
-Without these tests, the wrapper is exercised only indirectly via the
-1,490-LOC ``tests/integration/test_langfuse_adapter.py`` file, which
-uses ``unittest.mock.Mock()`` heavily and inadvertently obscures
+Without these tests, the wrapper is exercised only indirectly via
+``tests/integration/test_langfuse_platform.py``, which uses
+``unittest.mock.Mock()`` heavily and inadvertently obscures
 several of the wrapper's contracts (Mocks auto-stub attributes; a
 real wrapper bug like reading ``dataset.itemz`` instead of ``items``
 would still pass against a Mock).
@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from langfuse.api import NotFoundError
 
 from agent_evals.adapters.platforms.langfuse_client import (
     DatasetItemRecord,
@@ -40,6 +41,17 @@ from agent_evals.adapters.platforms.langfuse_client import (
 def _stub_sdk(**attrs: Any) -> SimpleNamespace:
     """Minimal stub SDK object the wrapper can call against."""
     return SimpleNamespace(**attrs)
+
+
+def _no_v2_observations(**_: Any) -> Any:
+    raise NotFoundError(body={"message": "Not Found"})
+
+
+def _v3_api(**attrs: Any) -> SimpleNamespace:
+    """A self-hosted Langfuse v3's API: the v1 trace API, and 404 for the v2 Observations API."""
+    return SimpleNamespace(
+        observations=SimpleNamespace(get_many=_no_v2_observations), **attrs
+    )
 
 
 class TestRealLangfuseClientAuthCheck:
@@ -163,17 +175,13 @@ class TestRealLangfuseClientGetTraceOutput:
                 SimpleNamespace(output="last"),
             ]
         )
-        sdk = _stub_sdk(
-            api=SimpleNamespace(trace=SimpleNamespace(get=lambda trace_id: trace))
-        )
+        sdk = _stub_sdk(api=_v3_api(trace=SimpleNamespace(get=lambda trace_id: trace)))
 
         assert _RealLangfuseClient(sdk).get_trace_output("any") == "last"
 
     def test_empty_observations_returns_none(self):
         trace = SimpleNamespace(observations=[])
-        sdk = _stub_sdk(
-            api=SimpleNamespace(trace=SimpleNamespace(get=lambda trace_id: trace))
-        )
+        sdk = _stub_sdk(api=_v3_api(trace=SimpleNamespace(get=lambda trace_id: trace)))
 
         assert _RealLangfuseClient(sdk).get_trace_output("any") is None
 
@@ -182,9 +190,7 @@ class TestRealLangfuseClientGetTraceOutput:
         the wrapper returns ``None`` rather than raising ``AttributeError``.
         """
         trace = SimpleNamespace()  # no .observations
-        sdk = _stub_sdk(
-            api=SimpleNamespace(trace=SimpleNamespace(get=lambda trace_id: trace))
-        )
+        sdk = _stub_sdk(api=_v3_api(trace=SimpleNamespace(get=lambda trace_id: trace)))
 
         assert _RealLangfuseClient(sdk).get_trace_output("any") is None
 
@@ -199,7 +205,7 @@ class TestRealLangfuseClientGetTraceOutput:
         def boom(trace_id: str) -> Any:
             raise RuntimeError("404 from the SDK")
 
-        sdk = _stub_sdk(api=SimpleNamespace(trace=SimpleNamespace(get=boom)))
+        sdk = _stub_sdk(api=_v3_api(trace=SimpleNamespace(get=boom)))
 
         with pytest.raises(RuntimeError, match="404 from the SDK"):
             _RealLangfuseClient(sdk).get_trace_output("missing")

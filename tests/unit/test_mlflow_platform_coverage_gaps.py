@@ -3,19 +3,19 @@
 """Targeted unit tests for MLflowPlatform behaviors not covered by the
 seam/wrapper/context/threshold tests.
 
-These tests fill coverage gaps identified during PR #218's review:
+These tests fill coverage gaps identified in review:
 
 - Score-value coercion in ``_convert_from_platform_result`` (bool / NaN /
   ``"yes"`` / ``"no"`` / invalid string / unsupported type) — was covered
-  by the deleted ``tests/integration/test_mlflow_adapter.py`` block on
-  ``TestMLflowPlatformResultConversion`` but not migrated.
+  by a since-deleted integration test file's
+  ``TestMLflowAdapterResultConversion`` block but not migrated.
 - ``_extract_request_response`` ``structured_response`` branch + JSON
   fallback — the deleted file's ``test_result_conversion_structured_response``
   was the only direct exercise.
 - ``_validate_filter_string`` — pure-function input/output checks for the
   empty / unmatched-quotes / no-prefix / no-operator / valid cases.
 - ``_convert_to_platform_dataset`` task-signature validation — deleted
-  ``TestMLflowPlatformTaskSignatureValidation`` had 5 tests; the new
+  ``TestMLflowAdapterTaskSignatureValidation`` had 5 tests; the new
   end-to-end style passes only single-arg lambdas, so the multi-arg /
   no-arg / self-stripping branches are unexercised.
 

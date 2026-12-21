@@ -95,7 +95,7 @@ def test_run_eval_async_lazy_load_pulls_composition_root():
 def test_langchain_converter_lazy_loads_only_on_access():
     import pytest
 
-    pytest.importorskip("langchain_core", reason="langchain extra not installed")
+    pytest.importorskip("langchain_core", reason="langchain_core not installed")
     code, stdout, stderr = _run_in_subprocess(
         """
         import sys

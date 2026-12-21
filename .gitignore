@@ -48,13 +48,5 @@ local/
 .claude/worktrees/
 .claude/settings.local.json
 
-# STIG assessment scratch — the checklist is tracked, these are not
-security/*.html
-security/*.bak
-.stig-diff/
-
-# foundry-qakit
-.foundry-qakit/
-
 # memsearch tool artifacts
 .memsearch/

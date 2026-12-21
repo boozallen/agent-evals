@@ -1,7 +1,6 @@
 ; import-linter configuration for agent-evals.
 ;
-; Enforces the hexagonal architecture contracts described in
-; docs/architecture.md and CLAUDE.md. Run locally with `uv run lint-imports`.
+; Enforces the hexagonal architecture contracts. Run locally with `uv run lint-imports`.
 
 [importlinter]
 root_package = agent_evals
@@ -54,6 +53,7 @@ modules =
 ;     via PEP 562 (run_eval_async, _compile_check, etc.)
 ;   - Stable Protocol abstractions in core.ports (DIP)
 ;   - Value types in core.checks, core.types
+;   - The encryption-at-rest setting in core.at_rest
 ;   - Its own internals (benchmark/*) — including benchmark.agent (BaseAgent)
 ;
 ; Everything else is forbidden. The forbidden_modules list names
@@ -90,4 +90,5 @@ ignore_imports =
     agent_evals.benchmark.* -> agent_evals.core.ports
     agent_evals.benchmark.* -> agent_evals.core.checks
     agent_evals.benchmark.* -> agent_evals.core.types
+    agent_evals.benchmark.* -> agent_evals.core.at_rest
     agent_evals.benchmark.* -> agent_evals.benchmark.*

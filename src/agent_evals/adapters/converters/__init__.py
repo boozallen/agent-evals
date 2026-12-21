@@ -23,17 +23,17 @@ Both patterns still qualify as "adapters" in Uncle Bob's wider Clean
 Architecture sense — they translate between external-world data shapes
 and the library's internal shape — so they remain in `adapters/`. The
 narrower "adapter = Protocol implementer" reading is a local convention
-this folder intentionally does not follow. See the "Why There Is No
-Converter Protocol" section in `docs/architecture.md` for the rationale.
-
-See docs/converters.md for the full contributor and consumer guide.
+this folder intentionally does not follow. Each converter is a plain
+function, so adding a framework means one function, not a class,
+decorator, registry entry and wrapper.
 
 Lazy loading
 ------------
-The LangChain and Strands normalizers import their optional libraries
-(`langchain_core`, `strands`) at module load. To avoid forcing every
-consumer to install both extras just to `import agent_evals`, these
-modules are loaded LAZILY via PEP 562 module-level `__getattr__`.
+The Strands normalizer imports the optional `strands` library at module
+load, and the LangChain normalizer imports `langchain_core`, a required
+dependency. To avoid forcing every consumer to install the `strands` extra
+just to `import agent_evals`, these modules are loaded LAZILY via PEP 562
+module-level `__getattr__`.
 The mink-sdk normalizer has no optional dependency (conversion
 is shape-driven) and could be eager-imported, but is loaded via the
 same mechanism for uniformity.

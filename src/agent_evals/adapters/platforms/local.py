@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from foundry_agent_core import redact_session_ids
-from foundry_agent_core.encryption import encrypt, load_encryption_key
+from foundry_agent_core.encryption import encrypt
 from pydantic import Field
 
 from agent_evals.adapters.platforms.utils import (
@@ -26,6 +26,7 @@ from agent_evals.adapters.platforms.utils import (
     is_async_callable,
 )
 from agent_evals.core._registries import platform_registry
+from agent_evals.core.at_rest import load_at_rest_key
 from agent_evals.core.ports import Scorer
 from agent_evals.core.types import (
     Dataset,
@@ -124,7 +125,7 @@ class LocalPlatform:
 
     def __init__(self):
         """Initialize local adapter."""
-        self._encryption_key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+        self._encryption_key = load_at_rest_key()
         self.output_dir: Path | None = Path("./local_eval_results")
         self.experiment_id: str | None = None
         self.experiment_path: Path | None = None
@@ -317,15 +318,19 @@ class LocalPlatform:
         }
 
         if self.experiment_path:
-            serialized = json.dumps(metadata)
+            indent = 2 if self._encryption_key is None else None
+            serialized = json.dumps(metadata, indent=indent)
             if len(serialized) > _MAX_FILE_SIZE:
                 raise ValueError(
                     f"Serialized metadata exceeds maximum file size "
                     f"({_MAX_FILE_SIZE} bytes): {len(serialized)} bytes"
                 )
             metadata_path = self.experiment_path / "metadata.json"
-            with metadata_path.open("w") as f:
-                json.dump(encrypt(metadata, self._encryption_key), f)
+            with metadata_path.open("w", encoding="utf-8") as f:
+                if self._encryption_key is None:
+                    f.write(serialized)
+                else:
+                    json.dump(encrypt(metadata, self._encryption_key), f)
 
         logger.info("Experiment initialized: %s", self.experiment_path)
 
@@ -549,15 +554,18 @@ class LocalPlatform:
             return
 
         results_path = self.experiment_path / "results.jsonl"
-        with results_path.open("a") as f:
+        with results_path.open("a", encoding="utf-8") as f:
             redacted = redact_session_ids(example.model_dump_json())
             if len(redacted) > _MAX_LINE_SIZE:
                 raise ValueError(
                     f"Serialized example exceeds maximum record size "
                     f"({_MAX_LINE_SIZE} bytes): {len(redacted)} bytes"
                 )
-            envelope = encrypt(json.loads(redacted), self._encryption_key)
-            f.write(json.dumps(envelope) + "\n")
+            if self._encryption_key is None:
+                f.write(redacted + "\n")
+            else:
+                envelope = encrypt(json.loads(redacted), self._encryption_key)
+                f.write(json.dumps(envelope) + "\n")
 
     def _save_summary(self, result: EvalResult) -> None:
         """Save evaluation summary to summary.json.
@@ -578,12 +586,16 @@ class LocalPlatform:
             "total_examples": len(result.examples),
         }
 
-        serialized = json.dumps(summary_data)
+        indent = 2 if self._encryption_key is None else None
+        serialized = json.dumps(summary_data, indent=indent)
         if len(serialized) > _MAX_FILE_SIZE:
             raise ValueError(
                 f"Serialized summary exceeds maximum file size "
                 f"({_MAX_FILE_SIZE} bytes): {len(serialized)} bytes"
             )
         summary_path = self.experiment_path / "summary.json"
-        with summary_path.open("w") as f:
-            json.dump(encrypt(summary_data, self._encryption_key), f)
+        with summary_path.open("w", encoding="utf-8") as f:
+            if self._encryption_key is None:
+                f.write(serialized)
+            else:
+                json.dump(encrypt(summary_data, self._encryption_key), f)

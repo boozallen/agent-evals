@@ -12,6 +12,7 @@ import time
 from unittest.mock import Mock, patch
 
 import pytest
+from langfuse.api import NotFoundError
 from langfuse.experiment import ExperimentItemResult, ExperimentResult
 
 from agent_evals.adapters.platforms.langfuse import LangfuseConfig
@@ -278,6 +279,12 @@ class TestLangFusePlatformBasic:
         mock_original_trace.observations = [mock_observation]
         mock_client.api.trace.get.return_value = mock_original_trace
 
+        # A self-hosted LangFuse v3: no v2 Observations API, so the trace is
+        # read through the v1 trace API mocked above.
+        mock_client.api.observations.get_many.side_effect = NotFoundError(
+            body={"message": "Not Found"}
+        )
+
         adapter = LangFusePlatform()
         examples = adapter.pull_traces(config={"dataset": "test-dataset"})
 
@@ -407,7 +414,7 @@ def _stub_run_experiment(experiment_id: str = "exp"):
 class TestErrorAndDurationCaptureThroughAevaluate:
     """Failed tasks produce EvalExamples with captured errors; successful
     tasks have non-zero durations. Live counterparts in
-    ``test_langfuse_adapter_live.py`` cover the same contract against a
+    ``test_langfuse_platform_live.py`` cover the same contract against a
     real langfuse server.
     """
 

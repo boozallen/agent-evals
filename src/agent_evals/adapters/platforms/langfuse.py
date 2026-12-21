@@ -15,6 +15,7 @@ evaluator functions that return Evaluation objects.
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -208,6 +209,22 @@ class LangfuseConfig(PlatformConfig):
         default_factory=dict,
         description="Freeform metadata attached to the experiment run.",
     )
+
+
+def _metadata_keys_read(
+    clauses: list[Any] | None, expected_key: str | None
+) -> tuple[str, ...]:
+    """The trace metadata keys a listing's caller reads: filter and expected key.
+
+    Langfuse's v2 Observations API truncates a metadata value over 200
+    characters unless the request names its key, so every key this adapter
+    compares or reads an expected value from is named, to arrive whole.
+    """
+    keys = [expected_key] if expected_key else []
+    for clause in clauses or ():
+        if clause.field.startswith("metadata."):
+            keys.append(clause.field.removeprefix("metadata."))
+    return tuple(dict.fromkeys(keys))
 
 
 @platform_registry.register("langfuse")  # ty: ignore[invalid-argument-type]
@@ -454,18 +471,19 @@ class LangFusePlatform:
         ``filter`` parameter takes precedence over its ``sessionId`` /
         ``userId`` parameters and forwarding a clause through it would
         silently discard the selection above. This diverges from the
-        MLflow and Braintrust adapters, which filter server-side; see
-        ``docs/platforms.md`` for the per-adapter table.
+        MLflow and Braintrust adapters, which filter server-side.
 
         **``limit`` is a total budget, not a page size.** It returns the
-        *most recent* N matching records: every listing request is
-        ordered ``timestamp.desc``, which also gives positional
-        pagination the defined order it needs so a record cannot fall
-        between two pages. Note this is the opposite of Langfuse's own
-        ``limit``, which is per-page. Ordering is single-field, so
-        records sharing an identical timestamp — plausible under batch
-        ingestion — can reorder between requests; a caller who needs
-        exactness should narrow the query rather than rely on a boundary.
+        *most recent* N matching records: Langfuse's v2 Observations API
+        always lists most recent first and pages by cursor, and against a
+        self-hosted Langfuse v3 every listing request is ordered
+        ``timestamp.desc``, which also gives positional pagination the
+        defined order it needs so a record cannot fall between two pages.
+        Note this is the opposite of Langfuse's own ``limit``, which is
+        per-page. On v3 ordering is single-field, so records sharing an
+        identical timestamp — plausible under batch ingestion — can
+        reorder between requests; a caller who needs exactness should
+        narrow the query rather than rely on a boundary.
 
         Args:
             config: Platform-specific configuration for trace export.
@@ -616,6 +634,7 @@ class LangFusePlatform:
                 session_id=session_id,
                 user_id=user_id,
                 limit=limit,
+                metadata_keys=_metadata_keys_read(clauses, expected_key),
             )
             if clauses is not None:
                 records = [r for r in records if matches_filter(r, clauses)]
@@ -763,7 +782,8 @@ class LangFusePlatform:
         """Convert dataset items + their traced outputs into ExampleData records.
 
         Resolves each item's ``source_trace_id`` via ``get_trace_output``,
-        which the real wrapper implements as ``api.trace.get(id)``. This
+        which the real wrapper implements as a read of that trace's
+        observations. This
         path fetches by id rather than by listing because it already knows
         the id it wants — a membership check against a listing would be
         strictly more work for the same answer.
@@ -773,6 +793,8 @@ class LangFusePlatform:
         single ``api.trace.list()`` call returns only one page (default
         50), so the earlier absence of a list-shaped method was a way of
         avoiding that trap rather than a reason it could not be solved.
+        Which Langfuse API each read goes through, v2 Observations or v1
+        traces, is the wrapper's concern (``langfuse_client.py``).
 
         Args:
             items: Dataset items returned by ``LangfuseClientPort.get_dataset_items``.
@@ -937,7 +959,7 @@ class LangFusePlatform:
             durations[key] = time.perf_counter() - start
             return result
 
-        if asyncio.iscoroutinefunction(user_task):
+        if inspect.iscoroutinefunction(user_task):
             return safe_task_async
         return safe_task_sync
 
@@ -976,7 +998,7 @@ class LangFusePlatform:
 
         for evaluator in evaluators:
             scorer_name = self._infer_scorer_name(evaluator)
-            is_async = asyncio.iscoroutinefunction(evaluator)
+            is_async = inspect.iscoroutinefunction(evaluator)
 
             def create_langfuse_evaluator(original_scorer, name, async_scorer):
                 if async_scorer:

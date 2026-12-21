@@ -5,8 +5,7 @@
 Env-gated on MLFLOW_TRACKING_URI; skipped without a server. Exercises
 the public API end-to-end via the real mlflow SDK. This is the
 SDK-contract verification that catches behavioral drift the
-wrapper-port pattern (issue #204) can't paper over — per
-docs/architecture.md "Adapter Testability Pattern", the wrapper
+wrapper-port pattern can't paper over — the wrapper
 protects against SDK *naming* drift; the live test is what catches
 *behavioral* drift.
 
@@ -21,7 +20,7 @@ feature") plus one extra to cover MLflow's dual-shape
 - ``test_async_predict_fn_succeeds_against_real_mlflow`` — happy path:
   an ``async def`` user task is offloaded by ``aevaluate`` via
   ``asyncio.to_thread`` so MLflow's own async-predict_fn handling runs
-  on a loop-free worker thread (issue #239).
+  on a loop-free worker thread.
 - ``test_aevaluate_then_pull_traces_round_trip`` — write+read round
   trip with a UUID marker proving content survives the cycle.
 
@@ -29,8 +28,8 @@ Score-value coercion, threshold flow, and ``structured_response``
 branch are all exercised at the service layer (against
 ``FakeMlflowSession``); they don't need real-SDK verification.
 
-Mirrors tests/integration/test_braintrust_adapter_live.py and
-tests/integration/test_langfuse_adapter_live.py.
+Mirrors tests/integration/test_braintrust_platform_live.py and
+tests/integration/test_langfuse_platform_live.py.
 """
 
 from __future__ import annotations
@@ -63,7 +62,7 @@ def _echo_task(x: str) -> str:
 def _length_scorer(result, expected: ExpectedResult | None = None) -> Score:
     # MLflow's scorer wrapper passes the bare predict_fn output as `result`
     # (a str here), not a TaskResult — duck-type defensively, mirroring
-    # the pattern in tests/integration/test_langfuse_adapter_live.py.
+    # the pattern in tests/integration/test_langfuse_platform_live.py.
     output_str = result.output if isinstance(result, TaskResult) else str(result)
     expected_str = expected.expected if expected is not None else ""
     same_len = len(output_str) == len(expected_str)
@@ -164,7 +163,7 @@ async def test_pull_traces_against_real_mlflow():
 async def test_async_predict_fn_succeeds_against_real_mlflow():
     """An async user task is driven to completion by mlflow via aevaluate.
 
-    Issue #239: ``aevaluate`` offloads the blocking ``mlflow.genai.evaluate``
+    ``aevaluate`` offloads the blocking ``mlflow.genai.evaluate``
     call to a worker thread (``asyncio.to_thread``). On that thread there is
     no running event loop, so MLflow's own ``_wrap_async_predict_fn`` can call
     ``asyncio.run`` on the coroutine without the "Detected a running event

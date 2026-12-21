@@ -145,7 +145,7 @@ class TestSuccessValidation:
         with pytest.raises(ValidationError) as exc:
             BenchmarkConfig.model_validate(bad, context=default_benchmark_registries)
         msg = str(exc.value)
-        # Registry error message — see adapters/success_checkers/registry.py.
+        # Registry error message — see core/_registries.py.
         assert "Unknown success checker" in msg or "Available success checkers" in msg
         # Should list the available registered checkers so users can fix typos.
         assert "state" in msg
@@ -208,7 +208,7 @@ class TestPreconditionParsing:
                 payload, context=default_benchmark_registries
             )
         msg = str(exc.value)
-        # Registry error message — see adapters/preconditions/registry.py.
+        # Registry error message — see core/_registries.py.
         assert "Unknown precondition" in msg or "Available preconditions" in msg
         # Should list the available registered preconditions so users can fix typos.
         assert "state" in msg

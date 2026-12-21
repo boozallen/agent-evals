@@ -3,7 +3,7 @@
 """Scorer adapters for external evaluation libraries.
 
 Available scorer adapters:
-- autoevals: Wrappers for autoevals library (25+ scorers)
+- autoevals: Wrappers for autoevals library (18 scorers)
 - agentevals: Wrappers for agentevals trajectory evaluators
 """
 

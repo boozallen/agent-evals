@@ -12,9 +12,7 @@ from the SDK*.
 This is an **adapter-internal seam**, not a hexagonal port. Hexagonal
 ports (contracts that core depends on) live in `core/ports/`. Each
 platform adapter has its own module-local seam — ports are NOT
-unified across Langfuse, MLflow, and Braintrust. See
-`docs/architecture.md` "Adapter Testability Pattern" for the
-structural recipe future adapter PRs follow.
+unified across Langfuse, MLflow, and Braintrust.
 
 What lives here:
 
@@ -28,6 +26,13 @@ What lives here:
 - ``TraceRecord`` — flat dataclass mirroring the SDK trace-listing
   fields the adapter reads, for the trace-selection path.
 
+Which Langfuse servers it reads from. Reads go through the v2 Observations
+API (``GET /api/public/v2/observations``), the read API Langfuse Cloud and
+self-hosted Langfuse v4 serve; v4 deployments answer the v1 trace API
+(``GET /api/public/traces``) with 404. A server that answers the v2 API with 404 is a
+self-hosted Langfuse v3, which serves only the v1 API, and the wrapper then
+reads through that instead, for the rest of its life.
+
 What does NOT live here:
 
 - The adapter itself (``LangFusePlatform``) — see ``langfuse.py``.
@@ -40,14 +45,17 @@ What does NOT live here:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
 # Import guard for optional dependency. Mirrors the guard at the top
 # of langfuse.py so importing this module produces the same actionable
 # error message when the langfuse extra isn't installed.
 try:
+    from langfuse.api import NotFoundError
     from langfuse.experiment import ExperimentResult, LocalExperimentItem
 except ImportError as e:
     raise ImportError(
@@ -136,6 +144,41 @@ _TRACE_ORDER_BY = "timestamp.desc"
 # Matches the SDK's own default page size.
 DEFAULT_TRACE_PAGE_SIZE = 50
 
+# The v2 Observations API returns only the field groups a request names
+# (`core` and `basic` by default). A trace listing needs the root row's
+# session and user (`basic`), its input and output (`io`) and its metadata;
+# reading one trace's observations needs only `io`.
+_V2_TRACE_FIELDS = "core,basic,io,metadata"
+_V2_OBSERVATION_FIELDS = "core,io"
+# The API's largest page, for reading every observation of one trace.
+_V2_PAGE_LIMIT = 1000
+
+
+def _is_logical_root(row: Any) -> bool:
+    """Whether a v2 observation roots its trace.
+
+    By the server's ``isRootObservation`` mark, or, without one, by having no parent.
+    """
+    marked = getattr(row, "is_root_observation", None)
+    if marked is not None:
+        return bool(marked)
+    return getattr(row, "parent_observation_id", None) is None
+
+
+def _parse_v2_io(raw: Any) -> Any:
+    """An observation's input or output as the value it was logged as.
+
+    The v1 trace API returns I/O parsed from JSON; the v2 API returns it as
+    the stored string. A string that is JSON is parsed back (a logged dict
+    or list), and any other string is the logged text itself.
+    """
+    if not isinstance(raw, str):
+        return raw
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return raw
+
 
 class LangfuseClientPort(Protocol):
     """Module-local port describing what ``LangFusePlatform`` needs from Langfuse.
@@ -148,8 +191,7 @@ class LangfuseClientPort(Protocol):
     shape conversion, and any module-level state coupling the SDK exposes.
 
     Each platform adapter has its own port; ports are NOT unified across
-    Langfuse, MLflow, and Braintrust. See ``docs/architecture.md``
-    "Adapter Testability Pattern" for the structural recipe.
+    Langfuse, MLflow, and Braintrust.
     """
 
     def auth_check(self) -> bool:
@@ -175,7 +217,7 @@ class LangfuseClientPort(Protocol):
         type that the adapter's ``_build_examples_from_platform_result``
         consumes via defensive ``getattr`` access. SDK shape drift in this
         return type is supposed to surface in the live integration test
-        (`tests/integration/test_langfuse_adapter_live.py`), not be hidden
+        (`tests/integration/test_langfuse_platform_live.py`), not be hidden
         by the wrapper.
         """
         ...
@@ -196,6 +238,7 @@ class LangfuseClientPort(Protocol):
         user_id: str | None = None,
         limit: int | None = None,
         page_size: int = DEFAULT_TRACE_PAGE_SIZE,
+        metadata_keys: Sequence[str] = (),
     ) -> list[TraceRecord]:
         """Return the complete set of traces matching the given selection.
 
@@ -218,24 +261,33 @@ class LangfuseClientPort(Protocol):
                 and discarding most of it.
             page_size: Records requested per page. An efficiency knob
                 only; it cannot change which records are returned.
+            metadata_keys: Metadata keys the caller reads. The v2 API
+                truncates metadata values over 200 characters unless the
+                request names their keys, so a key the caller compares or
+                reads an expected value from must be named here to arrive
+                whole.
 
         Returns:
             Matching traces as flat ``TraceRecord`` instances, most
             recent first, each appearing exactly once. An empty matching
             set returns ``[]`` rather than raising.
 
-        Production: loops ``client.api.trace.list(...)`` over pages,
-        ordering every request explicitly (see ``_TRACE_ORDER_BY``).
+        Production: loops ``client.api.observations.get_many(...)`` over
+        the root observation of each trace, following the response cursor
+        (on a v3 server, ``client.api.trace.list(...)`` over pages, ordering
+        every request explicitly; see ``_TRACE_ORDER_BY``).
         """
         ...
 
     def get_trace_output(self, trace_id: str) -> Any:
         """Return the last-observation output from the named trace.
 
-        Production: calls ``client.api.trace.get(trace_id)`` and reads
-        ``trace.observations[-1].output`` (or ``None`` if no observations).
-        Raises if the trace cannot be fetched (e.g., 404, retention
-        expired, cross-project ID).
+        Production: reads the trace's observations
+        (``client.api.observations.get_many(trace_id=...)``; on a v3 server
+        ``client.api.trace.get(trace_id).observations``) and returns the
+        output of the one that started last (or ``None`` if it has none).
+        Raises if the trace cannot be found (no observations, a v1 404,
+        retention expired, a cross-project ID).
         """
         ...
 
@@ -246,8 +298,9 @@ class LangfuseClientPort(Protocol):
         ``TaskResult.context["outputs"]`` so re-evaluation finds
         trajectory where forward-path scorers always read it.
 
-        Production: calls ``client.api.trace.get(trace_id)`` and walks
-        observations whose ``input``/``output`` carry message arrays
+        Production: reads the trace's observations, oldest first, as
+        ``get_trace_output`` does, and walks those whose
+        ``input``/``output`` carry message arrays
         (langfuse logs LLM observations with ``input.messages`` /
         ``output.messages``). Returns None when no messages can be
         recovered.
@@ -276,6 +329,10 @@ class _RealLangfuseClient(LangfuseClientPort):
         # method bodies use specific attribute access patterns the
         # wrapper either documents or absorbs.
         self._sdk = sdk_client
+        # Which read API this server serves, learned from the first read:
+        # True = the v2 Observations API (Langfuse Cloud, self-hosted v4),
+        # False = only the v1 trace API (self-hosted v3), None = not yet known.
+        self._serves_v2_observations: bool | None = None
 
     def auth_check(self) -> bool:
         return self._sdk.auth_check()
@@ -322,7 +379,128 @@ class _RealLangfuseClient(LangfuseClientPort):
         user_id: str | None = None,
         limit: int | None = None,
         page_size: int = DEFAULT_TRACE_PAGE_SIZE,
+        metadata_keys: Sequence[str] = (),
     ) -> list[TraceRecord]:
+        if self._serves_v2_observations is not False:
+            try:
+                records = self._list_traces_v2(
+                    session_id=session_id,
+                    user_id=user_id,
+                    limit=limit,
+                    page_size=page_size,
+                    metadata_keys=metadata_keys,
+                )
+            except NotFoundError:
+                if self._serves_v2_observations:
+                    raise
+                # A server without the v2 Observations API (self-hosted
+                # Langfuse v3) answers it with 404; it still serves the v1
+                # trace API, which Langfuse v4 no longer does.
+                self._serves_v2_observations = False
+            else:
+                self._serves_v2_observations = True
+                return records
+        return self._list_traces_v1(
+            session_id=session_id,
+            user_id=user_id,
+            limit=limit,
+            page_size=page_size,
+        )
+
+    def _list_traces_v2(
+        self,
+        *,
+        session_id: str | None,
+        user_id: str | None,
+        limit: int | None,
+        page_size: int,
+        metadata_keys: Sequence[str],
+    ) -> list[TraceRecord]:
+        """List traces through ``GET /api/public/v2/observations``.
+
+        One root observation per trace.
+
+        Langfuse v4 has no trace objects to list: a trace's input, output,
+        metadata, session and user are its root observation's, so the listing
+        asks for logical roots only (``isRootObservation``: a row with no
+        ``parentObservationId``, or one the SDK marked as an application root,
+        which may keep an upstream parent) and maps each one to the trace it
+        roots. Rows come most recent first (the API always sorts by
+        ``startTime`` descending, the recency ``limit`` relies on), and the
+        cursor in ``meta`` addresses the next page, so the request size can
+        shrink to the remaining budget without moving the window.
+
+        The session and the logical-root filter go as query parameters, which
+        SDK releases before their keywords arrived don't name. Every row is
+        checked again, so a server ignoring a parameter cannot widen the
+        selection.
+        """
+        request_size = page_size if limit is None else min(page_size, limit)
+        if request_size <= 0:
+            return []
+
+        records: list[TraceRecord] = []
+        seen: set[str] = set()
+        cursor: str | None = None
+        query: dict[str, str] = {"isRootObservation": "true"}
+        if session_id is not None:
+            query["sessionId"] = session_id
+        options = {"additional_query_parameters": query}
+        while True:
+            response = self._sdk.api.observations.get_many(
+                fields=_V2_TRACE_FIELDS,
+                expand_metadata=",".join(sorted(set(metadata_keys))) or None,
+                limit=request_size
+                if limit is None
+                else min(request_size, limit - len(records)),
+                cursor=cursor,
+                user_id=user_id,
+                request_options=options,
+            )
+            batch = list(getattr(response, "data", None) or [])
+            for row in batch:
+                if not _is_logical_root(row):
+                    continue
+                if (
+                    session_id is not None
+                    and getattr(row, "session_id", None) != session_id
+                ):
+                    continue
+                if user_id is not None and getattr(row, "user_id", None) != user_id:
+                    continue
+                trace_id = getattr(row, "trace_id", None) or ""
+                if trace_id in seen:
+                    continue
+                seen.add(trace_id)
+                raw_metadata = getattr(row, "metadata", None)
+                records.append(
+                    TraceRecord(
+                        id=trace_id,
+                        input=_parse_v2_io(getattr(row, "input", None)),
+                        output=_parse_v2_io(getattr(row, "output", None)),
+                        metadata=raw_metadata if isinstance(raw_metadata, dict) else {},
+                        session_id=getattr(row, "session_id", None),
+                        user_id=getattr(row, "user_id", None),
+                    )
+                )
+                if limit is not None and len(records) >= limit:
+                    return records
+            cursor = getattr(getattr(response, "meta", None), "cursor", None)
+            if not batch or not cursor:
+                return records
+
+    def _list_traces_v1(
+        self,
+        *,
+        session_id: str | None,
+        user_id: str | None,
+        limit: int | None,
+        page_size: int,
+    ) -> list[TraceRecord]:
+        """List traces through the v1 trace API (``GET /api/public/traces``).
+
+        Only self-hosted Langfuse v3 serves it.
+        """
         # The per-page request size is computed ONCE and held constant for
         # the whole listing. This looks like a missed optimisation on the
         # final page and is not: the SDK addresses pages positionally, so
@@ -408,9 +586,61 @@ class _RealLangfuseClient(LangfuseClientPort):
 
         return records
 
-    def get_trace_output(self, trace_id: str) -> Any:
+    def _trace_observations(self, trace_id: str) -> list[Any]:
+        """Every observation of one trace, in start order (oldest first).
+
+        Raises ``LookupError`` when the trace has none, as the v1 trace
+        API raises its 404: the v2 API answers an unknown id with an empty
+        list, and the adapter skips a dataset item whose trace is missing
+        only when the lookup raises.
+        """
+        if self._serves_v2_observations is not False:
+            try:
+                rows = self._trace_observations_v2(trace_id)
+            except NotFoundError:
+                if self._serves_v2_observations:
+                    raise
+                # As in `list_traces`: no v2 Observations API, so a v3 server.
+                self._serves_v2_observations = False
+            else:
+                self._serves_v2_observations = True
+                if not rows:
+                    raise LookupError(
+                        f"Langfuse has no observations for trace {trace_id}"
+                    )
+                return rows
         trace = self._sdk.api.trace.get(trace_id)
-        observations = getattr(trace, "observations", None) or []
+        return list(getattr(trace, "observations", None) or [])
+
+    def _trace_observations_v2(self, trace_id: str) -> list[Any]:
+        rows: list[Any] = []
+        cursor: str | None = None
+        while True:
+            response = self._sdk.api.observations.get_many(
+                fields=_V2_OBSERVATION_FIELDS,
+                limit=_V2_PAGE_LIMIT,
+                cursor=cursor,
+                trace_id=trace_id,
+            )
+            batch = list(getattr(response, "data", None) or [])
+            rows.extend(
+                SimpleNamespace(
+                    input=_parse_v2_io(getattr(row, "input", None)),
+                    output=_parse_v2_io(getattr(row, "output", None)),
+                )
+                for row in batch
+            )
+            cursor = getattr(getattr(response, "meta", None), "cursor", None)
+            if not batch or not cursor:
+                break
+        # The API sorts by `startTime` descending; the v1 trace API lists a
+        # trace's observations oldest first, which is the order the readers
+        # below rely on.
+        rows.reverse()
+        return rows
+
+    def get_trace_output(self, trace_id: str) -> Any:
+        observations = self._trace_observations(trace_id)
         if not observations:
             return None
         return observations[-1].output
@@ -425,8 +655,7 @@ class _RealLangfuseClient(LangfuseClientPort):
         sequence in observation order; returns None if nothing usable
         was found.
         """
-        trace = self._sdk.api.trace.get(trace_id)
-        observations = getattr(trace, "observations", None) or []
+        observations = self._trace_observations(trace_id)
         collected: list[dict[str, Any]] = []
         for obs in observations:
             for side in ("input", "output"):

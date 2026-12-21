@@ -4,18 +4,18 @@ Scorers evaluate your agent's outputs. Mix and match scorers from different libr
 
 ## Native Scorers
 
-Native scorers ship in `agent_evals` directly and have no external dependencies beyond Pydantic.
+Native scorers ship in [`agent_evals`](../../../src/agent_evals/adapters/scorers) directly and have no external dependencies beyond Pydantic.
 
 ### StateMatch
 
 Validates that an agent's final world state matches expected dotted-path values. Useful when your agent mutates a world (smart-home simulator, game state, database fixture) and you want to assert specific cells ended up correct — independent of the agent's prose output or tool-call order.
 
-**Agent contract:** return `TaskResult(context={"final_state": <dict>})`. `StateMatch` traverses `final_state` via dotted paths and compares each leaf to the expected value.
+**Agent contract:** return `TaskResult(context={"final_state": <dict>})`. [`StateMatch`](../../../src/agent_evals/adapters/scorers/state.py) traverses `final_state` via dotted paths and compares each leaf to the expected value.
 
 **Two ways to supply expectations:**
 
 - **Factory-level** (shared across all examples): pass `expected_state=` when constructing the scorer.
-- **Per-example** (different expectations per test): attach `ExpectedResult.context["expected_state"]` to each `ExampleData`. Per-example always overrides the factory default when present. This is the path the benchmark runner uses.
+- **Per-example** (different expectations per test): attach `ExpectedResult.context["expected_state"]` to each `ExampleData`. Per-example always overrides the factory default when present. This is the path the [benchmark runner](../../../src/agent_evals/benchmark/runner.py) uses.
 
 ```python
 import asyncio
@@ -85,24 +85,24 @@ Assert the agent made exactly this ordered sequence of tool calls — no more, n
   - `"superset"` — reference ⊆ actual (every reference kv is present and equal in actual; **extras OK**).
   - `"ignore"` — skip arg comparison entirely; only names and order must match.
 
-**YAML usage:**
+**YAML usage** (the `tool_use:` success checker binds this scorer when `match_calls: exact`):
 
 ```yaml
 capabilities:
-  - id: land-where-asked
-    prompt: "Fly to (1, 2) and land."
-    scorers:
-      - type: ToolCallExactMatch
-        tool_args_match_mode: exact
-    reference_outputs:
-      - role: assistant
-        tool_calls:
-          - name: fly_to
-            args: { lat: 1, lon: 2 }
-      - role: assistant
-        tool_calls:
-          - name: land
-            args: { soft: true }
+  - name: navigation
+    scenarios:
+      - id: 1
+        name: land-where-asked
+        prompt: "Fly to (1, 2) and land."
+        success:
+          tool_use:
+            match_calls: exact
+            match_args: exact
+            calls:
+              - name: fly_to
+                args: { lat: 1, lon: 2 }
+              - name: land
+                args: { soft: true }
 ```
 
 Non-tool-call messages (user prompts, tool responses, plain assistant text) in either actual or reference are filtered out before comparison, so you can write the reference with only the expected tool calls.
@@ -117,7 +117,7 @@ Non-tool-call messages (user prompts, tool responses, plain assistant text) in e
 | `ToolCallUnorderedMatch` | not required | no | no |
 | `ToolCallAnyMatch` | n/a (existence) | yes | n/a |
 
-All five strip non-tool-call frames before comparison, so YAML references list only the expected calls without tool-response or prose padding. The corresponding `agentevals` trajectory scorers (`TrajectoryStrictMatch`, `TrajectorySupsetMatch`, `TrajectorySubsetMatch`, `TrajectoryUnorderedMatch`) compare full OpenAI message lists and remain available for direct callers who want to assert on user/assistant prose frames; `tool_use:` benchmark success checkers no longer route through them.
+All five strip non-tool-call frames before comparison, so YAML references list only the expected calls without tool-response or prose padding. The corresponding [`agentevals`](https://github.com/langchain-ai/agentevals) trajectory scorers (`TrajectoryStrictMatch`, `TrajectorySupsetMatch`, `TrajectorySubsetMatch`, `TrajectoryUnorderedMatch`) compare full OpenAI message lists and remain available for direct callers who want to assert on user/assistant prose frames; `tool_use:` benchmark success checkers no longer route through them.
 
 ### ToolCallSupersetMatch
 
@@ -147,18 +147,18 @@ Assert the agent made **at least one** call matching **any** entry in the refere
 **Factory kwarg:**
 - `tool_args_match_mode: "exact" | "subset" | "superset" | "ignore"` (default `"exact"`). Same semantics as `ToolCallExactMatch`.
 
-**Why it exists:** the other four list-level modes don't express "at least one of these alternatives, with silence-fails." `subset` lets silence pass (empty trajectory ⊆ any reference); `superset` ANDs across reference entries (every entry required). `ToolCallAnyMatch` fills the disjunctive gap. Reach it from a benchmark by setting `match_calls: any_of` on the `tool_use:` success checker.
+**Why it exists:** the other four list-level modes don't express "at least one of these alternatives, with silence-fails." `subset` lets silence pass (empty trajectory ⊆ any reference); `superset` ANDs across reference entries (every entry required). `ToolCallAnyMatch` fills the disjunctive gap. Reach it from a benchmark by setting `match_calls: any_of` on the [`tool_use:` success checker](benchmarks.md#success-block).
 
 ---
 
 ## Autoevals Scorers
 
-[Autoevals](https://github.com/braintrustdata/autoevals) provides production-ready scorers for string matching, LLM-as-judge evaluation, and more.
+[Autoevals](https://github.com/braintrustdata/autoevals) provides ready-made scorers for string matching, LLM-as-judge evaluation, and more.
 
 **Available Categories:**
 - **Heuristic** (4 scorers): Fast, deterministic - `Levenshtein`, `ExactMatch`, `NumericDiff`, `JSONDiff`
 - **Embedding** (1 scorer): Semantic similarity - `EmbeddingSimilarity`
-- **LLM-as-Judge** (10 scorers): Use LLMs to evaluate - `Factuality`, `ClosedQA`, `Humor`, `Security`, `Summary`, `Translation`, `Sql`, `Possible`, `Battle`, `LLMClassifier`
+- **LLM-as-Judge** (11 scorers): Use LLMs to evaluate - `Factuality`, `ClosedQA`, `Humor`, `Security`, `Summary`, `Translation`, `Sql`, `Possible`, `Battle`, `LLMClassifier`, `Moderation`
 - **Composite** (2 scorers): Complex evaluations - `ListContains`, `ValidJSON`
 
 ### Example: Combining Multiple Scorers
@@ -187,7 +187,7 @@ async def calculator_agent(query: str) -> TaskResult:
 async def calculation_correct(result: TaskResult, expected: ExpectedResult | None = None, **context) -> Score:
     """Validates that the calculation result is mathematically correct.
 
-    Note: **context required by Scorer Protocol for forward compatibility.
+    Note: **context is optional; the Scorer Protocol requires only (result, expected=None).
     """
     try:
         result_json = json.loads(result.output)
@@ -270,11 +270,11 @@ Example 3: {"result": "25", invalid json
 
 **What this shows**:
 - **Multiple scorers** evaluate different layers: structure and business logic
-- **ValidJSON** (autoevals): Checks if output is valid JSON - Example 3 fails (malformed)
+- **ValidJSON** ([autoevals](../../../src/agent_evals/adapters/scorers/autoevals.py)): Checks if output is valid JSON - Example 3 fails (malformed)
 - **calculation_correct** (custom): Checks if math is correct - Example 1 passes (4 = 4), Example 2 fails (48 ≠ 50)
 - **Function-based scorer**: Simpler than classes for straightforward validation logic
 - **Use case**: Layer validation from structure → business logic, mixing built-in and custom scorers
-- **Note**: `**context` is required by the Scorer Protocol for forward compatibility, even when not used
+- **Note**: `**context` is optional. The [Scorer](../../../src/agent_evals/core/ports/scorer.py) Protocol requires only `(result, expected=None)`; accepting `**context` is a forward-compatibility convenience
 
 **Learn more**: [Autoevals documentation →](https://www.braintrust.dev/docs/reference/autoevals) - Reference for every Autoevals scorer, organized by category (heuristic, embedding, LLM-as-judge, composite)
 
@@ -301,11 +301,15 @@ scorer = TrajectoryLLMAsJudge(
 )
 ```
 
-`model` selects the provider and model; `judge_base_url` pins where it is reached. The two are separate because `model` is a provider nickname (`"ollama:gpt-oss:20b"`, `"openai:gpt-4o-mini"`), not an address — omitting the endpoint would leave it to be resolved inside the provider package, where this library never sees it. Omitting it therefore raises `ValueError`, and so does an endpoint that would carry those payloads over a network in cleartext — a judge on your own machine is fine, so `judge_base_url="http://localhost:11434/v1"` is accepted while the same scheme on a remote host is not. See the transport-security section of [platforms.md](platforms.md).
+`model` selects the provider and model; `judge_base_url` pins where it is reached. The two are separate because `model` is a provider nickname (`"ollama:gpt-oss:20b"`, `"openai:gpt-4o-mini"`), not an address — omitting the endpoint would leave it to be resolved inside the provider package, where this library never sees it. Omitting it therefore raises `ValueError`, and so does an endpoint that would carry those payloads over a network in cleartext — a judge on your own machine is fine, so `judge_base_url="http://localhost:11434/v1"` is accepted while the same scheme on a remote host is not. See the [transport security](platforms.md#transport-security) section of the [Platforms](platforms.md) guide.
 
 ### Example: Trajectory Matching
 
-This example demonstrates evaluating a **real agent** with actual tool calls using LangGraph:
+This example demonstrates evaluating a **real agent** with actual tool calls using LangGraph. The agent runs on a local Ollama model, `llama3.1:8b`, the model the README's examples pull. Add LangChain's Ollama integration to your project first:
+
+```bash
+uv add langchain-ollama
+```
 
 ```python
 import asyncio
@@ -342,7 +346,7 @@ def hr_agent_wrapper(query: str) -> TaskResult:
     # Create LangGraph agent
     checkpointer = MemorySaver()
     graph = create_agent(
-        model=ChatOllama(model="gpt-oss:20b"),
+        model=ChatOllama(model="llama3.1:8b"),
         tools=[lookup_employee_by_id, get_hr_data],
         checkpointer=checkpointer,
     )

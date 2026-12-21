@@ -3,9 +3,8 @@
 """Contract validation tests for agentevals integration.
 
 These tests validate that agentevals evaluation results are correctly
-normalized to our Score dataclass format according to the contract
-specifications in contracts/agentevals-result.schema.json and
-contracts/score-trajectory.schema.json.
+normalized to our Score dataclass format according to the agentevals
+result and score-trajectory contract specifications.
 """
 
 import json

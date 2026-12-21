@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for encryption at rest and the _readers module."""
 
+import io
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -76,13 +78,15 @@ class TestReadEncryptedFile:
         result = read_encrypted_file(path, key)
         assert result == data
 
-    def test_plaintext_returns_none(self, tmp_path: Path):
+    def test_plaintext_returns_none(self, tmp_path: Path, caplog):
         key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
         path = tmp_path / "plain.json"
         path.write_text(json.dumps({"hello": "world"}))
 
-        result = read_encrypted_file(path, key)
+        with caplog.at_level(logging.WARNING, logger="agent_evals._readers"):
+            result = read_encrypted_file(path, key)
         assert result is None
+        assert any("not encrypted" in r.message for r in caplog.records)
 
     def test_tampered_ciphertext_raises_integrity_error(self, tmp_path: Path):
         key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
@@ -112,16 +116,84 @@ class TestReadEncryptedJsonl:
         result = list(read_encrypted_jsonl(path, key))
         assert result == records
 
-    def test_skips_unencrypted_lines(self, tmp_path: Path):
+    def test_skips_unencrypted_lines(self, tmp_path: Path, caplog):
         key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
         path = tmp_path / "mixed.jsonl"
         with path.open("w") as f:
             f.write(json.dumps({"plain": True}) + "\n")
             f.write(json.dumps(encrypt({"encrypted": True}, key)) + "\n")
 
-        result = list(read_encrypted_jsonl(path, key))
+        with caplog.at_level(logging.WARNING, logger="agent_evals._readers"):
+            result = list(read_encrypted_jsonl(path, key))
         assert len(result) == 1
         assert result[0] == {"encrypted": True}
+        warnings = [r.message for r in caplog.records]
+        assert len(warnings) == 1
+        assert "skipped 1 unencrypted line(s)" in warnings[0]
+
+    def test_no_warning_when_every_line_is_encrypted(self, tmp_path: Path, caplog):
+        key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+        path = tmp_path / "results.jsonl"
+        path.write_text(json.dumps(encrypt({"encrypted": True}, key)) + "\n")
+
+        with caplog.at_level(logging.WARNING, logger="agent_evals._readers"):
+            list(read_encrypted_jsonl(path, key))
+        assert not caplog.records
+
+    def test_unicode_plaintext_line_is_skipped_with_a_warning(
+        self, tmp_path: Path, caplog, monkeypatch: pytest.MonkeyPatch
+    ):
+        key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+        path = tmp_path / "mixed.jsonl"
+        path.write_bytes(
+            (
+                json.dumps({"input": "日本語のテスト 🚀"}, ensure_ascii=False)
+                + "\n"
+                + json.dumps(encrypt({"encrypted": True}, key))
+                + "\n"
+            ).encode("utf-8")
+        )
+        real = io.text_encoding
+        monkeypatch.setattr(
+            io,
+            "text_encoding",
+            lambda encoding, *_: real(encoding) if encoding else "cp1252",
+        )
+
+        with caplog.at_level(logging.WARNING, logger="agent_evals._readers"):
+            result = list(read_encrypted_jsonl(path, key))
+        assert result == [{"encrypted": True}]
+        assert any("skipped 1 unencrypted line(s)" in r.message for r in caplog.records)
+
+    def test_warning_when_reading_stops_early(self, tmp_path: Path, caplog):
+        key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+        path = tmp_path / "mixed.jsonl"
+        with path.open("w") as f:
+            f.write(json.dumps({"plain": True}) + "\n")
+            f.write(json.dumps(encrypt({"first": True}, key)) + "\n")
+            f.write(json.dumps(encrypt({"second": True}, key)) + "\n")
+
+        with caplog.at_level(logging.WARNING, logger="agent_evals._readers"):
+            records = read_encrypted_jsonl(path, key)
+            assert next(records) == {"first": True}
+            records.close()
+        assert any("skipped 1 unencrypted line(s)" in r.message for r in caplog.records)
+
+    def test_warning_when_a_later_line_fails_integrity(self, tmp_path: Path, caplog):
+        key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+        tampered = encrypt({"x": 1}, key)
+        tampered["ciphertext"] = "AAAA" + tampered["ciphertext"][4:]
+        path = tmp_path / "mixed.jsonl"
+        with path.open("w") as f:
+            f.write(json.dumps({"plain": True}) + "\n")
+            f.write(json.dumps(tampered) + "\n")
+
+        with (
+            caplog.at_level(logging.WARNING, logger="agent_evals._readers"),
+            pytest.raises(IntegrityError),
+        ):
+            list(read_encrypted_jsonl(path, key))
+        assert any("skipped 1 unencrypted line(s)" in r.message for r in caplog.records)
 
     def test_tampered_line_raises_integrity_error(self, tmp_path: Path):
         key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")

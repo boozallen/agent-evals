@@ -30,16 +30,19 @@ Platform adapters orchestrate evaluation execution and integrate with external e
 
 ### Platform Adapter Port Contract
 
-Platform adapters must implement the contract defined by the `Platform` Protocol below, see [src/agent_evals/core/ports/platform.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/core/ports/platform.py) for additional details:
+Platform adapters must implement the contract defined by the `Platform` Protocol below, see [src/agent_evals/core/ports/platform.py](../../../src/agent_evals/core/ports/platform.py) for additional details:
 
 ```python
 class Platform(Protocol):
+    config_class: ClassVar[type[PlatformConfig]]
+
     def evaluate(
         self,
         task: Callable,
         dataset: list[ExampleData],
-        evaluators: list[Callable],
-        config: dict[str, Any] | None = None,
+        evaluators: Sequence[Scorer],
+        platform: PlatformConfig | None = None,
+        config: EvalConfig | None = None,
     ) -> EvalResult:
         """Synchronous evaluation (backward compatibility)."""
         ...
@@ -48,8 +51,9 @@ class Platform(Protocol):
         self,
         task: Callable | None,
         dataset: list[ExampleData],
-        evaluators: list[Callable],
-        config: dict[str, Any] | None = None,
+        evaluators: Sequence[Scorer],
+        platform: PlatformConfig | None = None,
+        config: EvalConfig | None = None,
     ) -> EvalResult:
         """Asynchronous evaluation (primary interface)."""
         ...
@@ -63,7 +67,11 @@ class Platform(Protocol):
         ...
 
     # Private conversion methods
-    def _convert_to_platform_scorer(self, evaluators: list[Callable]) -> list[Callable[..., Any]]:
+    def _convert_traces(self, traces: Any) -> list[ExampleData]:
+        """Convert platform trace records to ExampleData."""
+        ...
+
+    def _convert_to_platform_scorer(self, evaluators: Sequence[Scorer]) -> list[Callable[..., Any]]:
         """Convert Agent Evals scorers to platform-specific format."""
         ...
 
@@ -83,7 +91,7 @@ class Platform(Protocol):
 The agent-evals framework uses a registration-based discovery system for adapters:
 
 ```python
-# In your adapter file (e.g., [src/agent_evals/adapters/platforms/my_platform.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/my_platform.py))
+# In your adapter file (e.g., src/agent_evals/adapters/platforms/my_platform.py)
 from agent_evals.core._registries import platform_registry
 
 @platform_registry.register("my_platform")  # This name will be used in config
@@ -101,6 +109,7 @@ class MyPlatform:
 ```python
 from typing import ClassVar, Literal
 from agent_evals.core.types import PlatformConfig
+from agent_evals.core._registries import platform_registry
 
 class MyPlatformConfig(PlatformConfig):
     """Config for MyPlatform adapter. Users pass platform=MyPlatformConfig(...)."""
@@ -109,7 +118,7 @@ class MyPlatformConfig(PlatformConfig):
     # add any other platform-specific fields here
     # unknown fields raise at load time (extra="forbid" inherited from PlatformConfig)
 
-@register_adapter("my_platform")
+@platform_registry.register("my_platform")
 class MyPlatformAdapter:
     config_class: ClassVar[type[MyPlatformConfig]] = MyPlatformConfig
     # ... rest of implementation
@@ -124,9 +133,9 @@ result = await run_eval_async(task, dataset, scorers, platform=MyPlatformConfig(
 
 ##### Making Your Platform Adapter Available
 
-1. **Create adapter file**: [src/agent_evals/adapters/platforms/my_platform.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/my_platform.py)
-2. **Add to package**: Include in [src/agent_evals/adapters/platforms/__init__.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/__init__.py)
-3. **Update setup**: Add optional dependencies to [pyproject.toml](https://github.com/boozallen/agent-evals/blob/main/pyproject.toml)
+1. **Create adapter file**: `src/agent_evals/adapters/platforms/my_platform.py`
+2. **Add to package**: Include in [src/agent_evals/adapters/platforms/__init__.py](../../../src/agent_evals/adapters/platforms/__init__.py)
+3. **Update setup**: Add optional dependencies to [pyproject.toml](../../../pyproject.toml)
 4. **Update docs**: Add to platform list in README.md
 5. **Handle optional dependencies gracefully**: Include proper import error handling at the top of your adapter file:
    ```python
@@ -168,7 +177,7 @@ The `aevaluate()` method is the primary evaluation interface and handles the cor
    - **SDK Delegation** (Braintrust, MLflow, LangFuse): Call platform's evaluation API
    - **Internal Orchestration** (Local): Execute task and scorers directly within the adapter
 
-   **Task-call contract:** Your adapter MUST invoke the user task as `task(input_value)` with the bare `ExampleData.input` value. If the platform SDK delivers items in a wrapper shape (e.g., langfuse passes `{"input": ..., "expected_output": ..., "metadata": ...}`), unwrap the SDK shape inside the adapter — typically inside a wrapper function passed into the SDK — before calling the user's task. Never push the SDK shape through to the user's signature; that breaks platform portability and fails `tests/validation/test_platform_contract.py`. See `LangFusePlatform._make_safe_task` for the canonical pattern. The contract lives on the `Platform` Protocol docstring as the single source of truth.
+   **Task-call contract:** Your adapter MUST invoke the user task as `task(input_value)` with the bare `ExampleData.input` value. If the platform SDK delivers items in a wrapper shape (e.g., langfuse passes `{"input": ..., "expected_output": ..., "metadata": ...}`), unwrap the SDK shape inside the adapter — typically inside a wrapper function passed into the SDK — before calling the user's task. Never push the SDK shape through to the user's signature; that breaks platform portability and fails [`tests/validation/test_platform_contract.py`](../../../tests/validation/test_platform_contract.py). See `LangFusePlatform._make_safe_task` for the canonical pattern. The contract lives on the `Platform` Protocol docstring as the single source of truth.
 
 4. **Result Conversion** via `_convert_from_platform_result()` to transform platform-specific results into unified `EvalResult` objects
 
@@ -264,11 +273,13 @@ Beyond the required Protocol methods, adapters may need additional helper method
 **Common Helper Methods:**
 
 ```python
-def _validate_and_setup_config(self, config: dict[str, Any] | None) -> dict[str, Any]:
-    """Validate configuration and set up platform client.
+def _validate_and_setup_config(self, platform: PlatformConfig | None) -> MyPlatformConfig:
+    """Narrow the typed platform config and set up the platform client.
 
-    This method should validate both config parameters and required environment variables.
-    Document required environment variables clearly in your adapter's docstring:
+    Field validation is Pydantic's job: ``MyPlatformConfig`` forbids unknown
+    keys and types every field. This method checks the required environment
+    variables and builds the client. Document the variables clearly in your
+    adapter's docstring:
 
     Environment Variables:
         MY_PLATFORM_API_KEY: API key for My Platform (required)
@@ -279,18 +290,9 @@ def _validate_and_setup_config(self, config: dict[str, Any] | None) -> dict[str,
         export MY_PLATFORM_API_KEY=your_api_key_here
         export MY_PLATFORM_TIMEOUT=60
     """
-    if not config:
-        raise ValueError("Configuration required")
-
-    # Platform-specific required fields (examples):
-    # Braintrust: ["project", "experiment"]
-    # MLflow: ["experiment"]  (tracking_uri comes from MLFLOW_TRACKING_URI env var)
-    # LangFuse: ["experiment"]
-    required_fields = ["experiment"]  # Customize per platform
-
-    for field in required_fields:
-        if not getattr(config, field, None):
-            raise ValueError(f"Missing required config field: {field}")
+    config = platform if platform is not None else MyPlatformConfig()
+    if not isinstance(config, MyPlatformConfig):
+        raise TypeError(f"{type(self).__name__} needs MyPlatformConfig, got {type(config).__name__}")
 
     # Platform-specific client setup (implement per platform):
     # - Braintrust: Validate BRAINTRUST_API_KEY environment variable
@@ -309,14 +311,14 @@ def _report_score(self, evaluator: Callable, score: Score) -> Any:
     ...
 ```
 
-`infer_scorer_name` lives in `adapters/platforms/utils.py` and is shared by every adapter that needs it — do not re-implement it.
+`infer_scorer_name` lives in [`adapters/platforms/utils.py`](../../../src/agent_evals/adapters/platforms/utils.py) and is shared by every adapter that needs it — do not re-implement it.
 
 **If your adapter caches per-scorer state by name** (a declared threshold, for
 example), key the cache by the name the score is *reported to the platform
 under*, not by the name `infer_scorer_name` derives from the callable. Those are
 two independent derivations and nothing forces them to agree: the reconstruction
 path only sees what the SDK hands back. Getting this wrong is silent — the
-lookup misses and falls through to a default. See `CHANGELOG.md` for background on this exact failure mode.
+lookup misses and falls through to a default.
 
 Each platform adapter will require different combinations of these helpers and possibly others, dependent on the platform's API design and capabilities. Refer to the existing adapter implementations for concrete examples of platform-specific helper methods.
 
@@ -356,7 +358,7 @@ braintrust adapter.
 
 If your adapter opens sockets, also call
 `log_transport_posture(logger, "my_platform")` from
-`adapters/platforms/transport_posture.py` at the end of `__init__`, so one
+[`adapters/platforms/transport_posture.py`](../../../src/agent_evals/adapters/platforms/transport_posture.py) at the end of `__init__`, so one
 `INFO` record records the resolved posture. Pass your registered platform name
 as the second argument: it goes into the message body, so the line identifies
 itself even under a log format that drops the logger name. Adapters that touch
@@ -366,22 +368,22 @@ no network (`LocalPlatform`) do not call it at all.
 
 Study these implementations for complete examples:
 
-#### Braintrust Adapter ([src/agent_evals/adapters/platforms/braintrust.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/braintrust.py))
+#### Braintrust Adapter ([src/agent_evals/adapters/platforms/braintrust.py](../../../src/agent_evals/adapters/platforms/braintrust.py))
 - **Pattern**: SDK delegation to `braintrust.AsyncEval()`
 - **Key Features**: API key validation, auto scorer conversion, result parsing
 - **Study Focus**: Clean SDK integration, scorer wrapping patterns
 
-#### MLflow Adapter ([src/agent_evals/adapters/platforms/mlflow.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/mlflow.py))
+#### MLflow Adapter ([src/agent_evals/adapters/platforms/mlflow.py](../../../src/agent_evals/adapters/platforms/mlflow.py))
 - **Pattern**: SDK delegation to `mlflow.genai.evaluate()`
 - **Key Features**: Tracking URI setup, scorer decoration, trace export
 - **Study Focus**: Dynamic scorer decoration, pandas trace handling
 
-#### LangFuse Adapter ([src/agent_evals/adapters/platforms/langfuse.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/langfuse.py))
+#### LangFuse Adapter ([src/agent_evals/adapters/platforms/langfuse.py](../../../src/agent_evals/adapters/platforms/langfuse.py))
 - **Pattern**: SDK delegation to `langfuse.run_experiment()`
 - **Key Features**: Client initialization, evaluation objects, trace queries
 - **Study Focus**: Async evaluation, historical data handling
 
-#### Local Adapter ([src/agent_evals/adapters/platforms/local.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/platforms/local.py))
+#### Local Adapter ([src/agent_evals/adapters/platforms/local.py](../../../src/agent_evals/adapters/platforms/local.py))
 - **Pattern**: Internal orchestration with file storage
 - **Key Features**: Complete evaluation pipeline, JSONL storage, concurrent execution
 - **Study Focus**: Task execution, internal orchestration, result aggregation
@@ -392,7 +394,7 @@ Scorer adapters are hexagonal adapters that bridge the core evaluation runner to
 
 ### Scorer Adapter Port Contract
 
-Scorer adapters must implement the contract defined by the `Scorer` Protocol below, see [src/agent_evals/core/ports/scorer.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/core/ports/scorer.py) for additional details:
+Scorer adapters must implement the contract defined by the `Scorer` Protocol below, see [src/agent_evals/core/ports/scorer.py](../../../src/agent_evals/core/ports/scorer.py) for additional details:
 
 ```python
 from collections.abc import Awaitable
@@ -436,7 +438,7 @@ def my_simple_scorer(
     context = result.context or {}
 
     # Scoring logic
-    score_value = len(output_text) / 100.0  # Example: length-based scoring
+    score_value = min(len(output_text) / 100.0, 1.0)  # length-based, clamped to Score's 0..1 range
     passed = score_value >= 0.5
 
     return Score(
@@ -465,7 +467,7 @@ def LengthScorer(threshold: float = 0.5, name: str = "length") -> Callable:
     async def scorer(
         result: TaskResult, expected: ExpectedResult | None = None, **context
     ) -> Score:
-        value = len(result.output) / 100.0
+        value = min(len(result.output) / 100.0, 1.0)  # Score.value must stay within 0.0..1.0
         return Score(
             name=name,
             value=value,
@@ -562,7 +564,7 @@ Two things specific to scorers:
 - **Validate in every factory, not only in a shared kwargs helper.** Three of the
   twelve autoevals factories build their arguments directly and never reach the
   shared helper, so a single call there would have left them uncovered.
-  `tests/validation/test_transport_enforcement.py` enumerates the scorer registry
+  [`tests/validation/test_transport_enforcement.py`](../../../tests/validation/test_transport_enforcement.py) enumerates the scorer registry
   and fails the build if a factory declaring `base_url` does not reject cleartext.
 - **Take a URL, not a provider nickname.** A string like `"ollama:gpt-oss:20b"`
   is resolved to an endpoint downstream, where nothing can inspect it — there is
@@ -577,12 +579,12 @@ construction.
 
 Study these implementations for complete examples:
 
-#### Autoevals Adapters ([src/agent_evals/adapters/scorers/autoevals.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/scorers/autoevals.py))
+#### Autoevals Adapters ([src/agent_evals/adapters/scorers/autoevals.py](../../../src/agent_evals/adapters/scorers/autoevals.py))
 - **Pattern**: Wrapper functions around autoevals library
 - **Key Features**: Async LLM scorers, sync heuristic scorers, threshold handling
 - **Study Focus**: Library wrapping patterns, async/sync detection, error handling
 
-#### AgentEvals Adapters ([src/agent_evals/adapters/scorers/agentevals.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/adapters/scorers/agentevals.py))
+#### AgentEvals Adapters ([src/agent_evals/adapters/scorers/agentevals.py](../../../src/agent_evals/adapters/scorers/agentevals.py))
 - **Pattern**: Trajectory evaluation wrappers
 - **Key Features**: Context-based scoring, trajectory comparison, LLM judges
 - **Study Focus**: Context extraction, trajectory handling, async LLM evaluation
@@ -591,18 +593,18 @@ Study these implementations for complete examples:
 
 Create comprehensive tests for your platform adapters. For reference implementations of test files for specific Platform Adapters, see:
 
-- [Braintrust Platform Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_braintrust_platform_live.py)
-- [MLflow Platform Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_mlflow_platform_live.py)
-- [LangFuse Platform Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_langfuse_platform.py)
-- [Local Platform Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_local_platform.py)
-- [Platform Async Methods Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_platform_async_methods.py)
+- [Braintrust Platform Tests](../../../tests/integration/test_braintrust_platform_live.py)
+- [MLflow Platform Tests](../../../tests/integration/test_mlflow_platform_live.py)
+- [LangFuse Platform Tests](../../../tests/integration/test_langfuse_platform.py)
+- [Local Platform Tests](../../../tests/integration/test_local_platform.py)
+- [Platform Async Methods Tests](../../../tests/integration/test_platform_async_methods.py)
 
 For reference implementations of test files for Scorer Adapters, see:
 
-- [Core Scorer Tests](https://github.com/boozallen/agent-evals/blob/main/tests/unit/scorers/test_scorer_registry.py)
-- [Scorer Failure Isolation Tests](https://github.com/boozallen/agent-evals/blob/main/tests/unit/test_scorer_failure_isolation.py)
-- [Autoevals Wrapper Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_autoevals_wrappers.py)
-- [AgentEvals Wrapper Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_agentevals_wrappers.py)
-- [Mixed Scorers Tests](https://github.com/boozallen/agent-evals/blob/main/tests/integration/test_mixed_scorers.py)
-- [Autoevals Contract Tests](https://github.com/boozallen/agent-evals/blob/main/tests/validation/test_autoevals_contract.py)
-- [AgentEvals Contract Tests](https://github.com/boozallen/agent-evals/blob/main/tests/validation/test_agentevals_contract.py)
+- [Core Scorer Tests](../../../tests/unit/scorers/test_scorer_registry.py)
+- [Scorer Failure Isolation Tests](../../../tests/unit/test_scorer_failure_isolation.py)
+- [Autoevals Wrapper Tests](../../../tests/integration/test_autoevals_wrappers.py)
+- [AgentEvals Wrapper Tests](../../../tests/integration/test_agentevals_wrappers.py)
+- [Mixed Scorers Tests](../../../tests/integration/test_mixed_scorers.py)
+- [Autoevals Contract Tests](../../../tests/validation/test_autoevals_contract.py)
+- [AgentEvals Contract Tests](../../../tests/validation/test_agentevals_contract.py)

@@ -9,7 +9,7 @@ which agent produced them.
 
 Lives in `benchmark/` because only the benchmark feature uses it — no layer
 below `benchmark/` imports `BaseAgent`. Feature-private types stay with the
-feature; see the architectural rule in CLAUDE.md.
+feature.
 
 Observability boundary: the framework scores only what `run_case` returns.
 If a scorer needs tool calls or post-execution state, `run_case` must
@@ -84,8 +84,7 @@ class BaseAgent(ABC):
             **kwargs: Forward-compat slot for per-case agent-config kwargs.
                 Subclasses should accept ``**kwargs`` (or ``**_``) to stay
                 forward-compatible with future per-case extensions. The
-                benchmark layer is the current consumer of this slot —
-                see ``docs/benchmarks.md`` for the keys it forwards.
+                benchmark layer is the current consumer of this slot.
 
         If your scorers need tool calls or post-execution state, populate
         `TaskResult.context` accordingly -- most framework users pair a

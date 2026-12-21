@@ -14,7 +14,7 @@ This module flattens that shape to OpenAI format:
     "tool" role messages with tool_call_id linking back to the toolUse
 
 Requires the `strands` extra:
-    pip install "agent-evals[strands]"
+    uv add "agent-evals[strands]"
 
 The extra is required even though the conversion itself only uses stdlib
 dicts: we want the `ImportError` to fire at the module's import site with
@@ -30,8 +30,8 @@ try:
 except ImportError as _err:  # pragma: no cover
     raise ImportError(
         "Strands converter requires the 'strands' extra. "
-        "Install with: pip install 'agent-evals[strands]' "
-        "(or uv add 'agent-evals[strands]')."
+        "Install with: uv add 'agent-evals[strands]' "
+        "(agent-evals comes from your git or package-index source, not PyPI)."
     ) from _err
 
 

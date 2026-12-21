@@ -247,8 +247,7 @@ async def run_benchmark_async(
         yaml_path: Path to the benchmark YAML file.
         agent: Either a ``BaseAgent`` subclass (the runner instantiates
             it) or a ``BaseAgent`` instance (used directly). Subclass
-            ``agent_evals.BaseAgent`` and implement ``run_case`` — see
-            ``docs/benchmarks.md`` for the pattern.
+            ``agent_evals.BaseAgent`` and implement ``run_case``.
     """
     from agent_evals.benchmark.loader import load_benchmark
     from agent_evals.benchmark.runner import _run_benchmark_async_internal

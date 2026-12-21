@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from helpers.scorers import make_slow_scorer, passing_scorer
+from helpers.scorers import ConcurrencyProbe, make_slow_scorer, passing_scorer
 from pydantic import ValidationError
 
 from agent_evals import (
@@ -28,24 +28,6 @@ from agent_evals import (
     run_eval_async,
 )
 from agent_evals.core.types import EvalConfig
-
-
-class _ConcurrencyProbe:
-    """Tracks max-observed-concurrent invocations via a counter."""
-
-    def __init__(self) -> None:
-        self.active = 0
-        self.peak = 0
-        self._lock = asyncio.Lock()
-
-    async def enter(self) -> None:
-        async with self._lock:
-            self.active += 1
-            self.peak = max(self.peak, self.active)
-
-    async def exit(self) -> None:
-        async with self._lock:
-            self.active -= 1
 
 
 def _dataset(n: int) -> list[ExampleData]:
@@ -89,7 +71,7 @@ async def test_max_concurrent_tests_one_serializes_tasks():
     Records peak concurrency inside the user's task function. With a cap of
     1, no two invocations may overlap, regardless of dataset size.
     """
-    probe = _ConcurrencyProbe()
+    probe = ConcurrencyProbe()
 
     async def probed_task(x):
         await probe.enter()
@@ -113,7 +95,7 @@ async def test_max_concurrent_tests_one_serializes_tasks():
 @pytest.mark.asyncio
 async def test_max_concurrent_tests_caps_task_concurrency():
     """max_concurrent_tests=N → peak task concurrency is bounded by N."""
-    probe = _ConcurrencyProbe()
+    probe = ConcurrencyProbe()
     cap = 3
 
     async def probed_task(x):
