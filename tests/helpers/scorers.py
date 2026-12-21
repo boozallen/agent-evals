@@ -14,7 +14,12 @@ Provides:
 - raising_scorer: raises RuntimeError (for failure-isolation tests)
 - async_passing_scorer: async, always passes
 - make_slow_scorer: factory for a scorer that sleeps `delay` then passes
-  (sync or async) — for parallelism/timing proofs
+  (sync or async) — for blocking and to_thread proofs
+- ConcurrencyProbe: counts how many probed callables are in flight at once
+  and holds them until the expected number has entered — for concurrency
+  proofs that never read a clock
+- make_probed_scorer: factory for an async scorer that reports to a
+  ConcurrencyProbe and passes
 - make_context_check_scorer: factory whose Score.passed is a predicate on
   (result, expected) — for outcome-level context/propagation assertions
 """
@@ -54,6 +59,56 @@ async def async_passing_scorer(
 ) -> Score:
     """Canonical async scorer that always passes."""
     return Score(name="async_passing", value=1.0, passed=True)
+
+
+class ConcurrencyProbe:
+    """How many probed callables run at the same time, and the most that ever did.
+
+    ``enter`` and ``exit`` bracket each invocation. With ``expected`` set, ``held``
+    blocks every invocation until that many are in flight together, so a run whose
+    callables overlap finishes at once and a run that serializes them times out
+    inside the first one: the verdict never depends on how fast the machine is.
+    """
+
+    def __init__(self, expected: int | None = None, timeout: float = 5.0) -> None:
+        self.active = 0
+        self.peak = 0
+        self._expected = expected
+        self._timeout = timeout
+        self._lock = asyncio.Lock()
+        self._all_in_flight = asyncio.Event()
+
+    async def enter(self) -> None:
+        async with self._lock:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            if self._expected is not None and self.active >= self._expected:
+                self._all_in_flight.set()
+
+    async def held(self) -> None:
+        if self._expected is None:
+            return
+        await asyncio.wait_for(self._all_in_flight.wait(), self._timeout)
+
+    async def exit(self) -> None:
+        async with self._lock:
+            self.active -= 1
+
+
+def make_probed_scorer(probe: ConcurrencyProbe, *, name: str = "probed") -> Scorer:
+    """Build an async scorer that enters ``probe``, waits to be released, then passes."""
+
+    async def _probed(
+        result: TaskResult, expected: ExpectedResult | None = None, **context
+    ) -> Score:
+        await probe.enter()
+        try:
+            await probe.held()
+            return Score(name=name, value=1.0, passed=True)
+        finally:
+            await probe.exit()
+
+    return _probed
 
 
 def make_slow_scorer(

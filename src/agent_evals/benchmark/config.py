@@ -84,8 +84,8 @@ class ScenarioSpec(BaseModel):
         if not self.success:
             raise ValueError(
                 f"Scenario {self.id!r} ({self.name!r}): `success:` block "
-                "must declare at least one success checker. See "
-                "docs/benchmarks.md."
+                "must declare at least one success checker (for example "
+                "`state:` or `tool_use:`)."
             )
         if info.context is None or info.context.get("success_checker_registry") is None:
             raise ValueError(

@@ -10,7 +10,7 @@ Thank you for your interest in contributing to agent-evals! This document provid
 - [Project Structure](#project-structure)
 - [Architecture Overview](#architecture-overview)
 - [Extending the Framework](#extending-the-framework)
-- [Creating Example Files](#creating-example-files)
+- [Examples Guidelines](#examples-guidelines)
 - [Testing & Quality](#testing--quality)
 - [Architectural Governance](#architectural-governance)
 - [Pull Request Process](#pull-request-process)
@@ -52,20 +52,24 @@ uv run pytest
 ### Installation for Users
 
 ```bash
-# Standard installation (includes braintrust, autoevals, agentevals)
-# Pinned release (recommended for production)
-pip install "agent-evals @ git+https://github.com/boozallen/agent-evals@v1.0.0"
+# Start a project with its own virtual environment (skip this in an existing project)
+uv init --python 3.14
+uv venv
 
-# Or with uv
-uv add "agent-evals @ git+https://github.com/boozallen/agent-evals@v1.0.0"
+# Standard installation (includes autoevals, agentevals, mlflow, langfuse)
+# Pinned release (recommended for production)
+uv pip install "agent-evals @ git+https://github.com/boozallen/agent-evals@v2.0.1"
+
+# Or as a dependency of the project
+uv add "agent-evals @ git+https://github.com/boozallen/agent-evals@v2.0.1"
 
 # Straight from source, to track an unreleased change
 uv add "agent-evals @ git+https://github.com/boozallen/agent-evals@develop"
 ```
 
-**Available extras**: `langchain` and `strands` (each pulls in that framework so its message converter can be used)
+**Available extras**: `braintrust` and `strands` (`braintrust` pulls in the Braintrust SDK for the Braintrust platform adapter; `strands` pulls in Strands so its message converter can be used; the LangChain converter needs no extra, since `langchain-core` is a required dependency)
 
-**Note:** Core dependencies (braintrust, autoevals, agentevals) are always included. Dev dependencies (pytest, ruff, etc.) are NOT needed for library users - only for contributors.
+**Note:** Core dependencies (autoevals, agentevals, mlflow, langfuse, foundry-agent-core) are always included; the Braintrust SDK is not, so install the `braintrust` extra to use the Braintrust platform. Dev dependencies (pytest, ruff, etc.) are NOT needed for library users - only for contributors.
 
 ---
 
@@ -73,25 +77,29 @@ uv add "agent-evals @ git+https://github.com/boozallen/agent-evals@develop"
 
 ```
 src/agent_evals/
-├── core/              # Evaluation orchestration (run_eval, Score, EvalRunner)
-│   └── ports/         # Protocol definitions (Platform, Scorer)
-├── adapters/          # All adapters (hexagonal secondary ports)
-│   ├── platforms/     # Platform adapters (braintrust, mlflow, langfuse, local)
-│   └── scorers/       # Scorer adapters (agentevals, autoevals)
-└── utils/             # Shared helpers
+├── core/                         # Orchestration, types and ports (run_eval_async, Score, EvalRunner)
+│   └── ports/                    # Protocols (Platform, Scorer, PreconditionApplier, BenchmarkConfigReader)
+├── adapters/                     # Peer-isolated adapter families (hexagonal secondary ports)
+│   ├── platforms/                # braintrust, mlflow, langfuse, local
+│   ├── scorers/                  # autoevals, agentevals, state (StateMatch), tool_calls (ToolCall*Match)
+│   ├── success_checkers/         # StateCheckParser, ToolUseCheckParser
+│   ├── preconditions/            # StatePreconditionApplier
+│   ├── benchmark_config_readers/ # LocalFileConfigReader
+│   └── converters/               # langchain_to_openai, strands_to_openai, mink_to_openai
+└── benchmark/                    # YAML-driven multi-capability runner (BaseAgent, run_benchmark_async)
 
 tests/
 ├── unit/          # Fast unit tests (no external dependencies)
 ├── integration/   # Integration tests (may require services)
-└── validation/    # Contract validation tests
+├── validation/    # Contract validation tests
+└── helpers/       # Shared test helpers
 
 docs/
-├── architecture.md       # Complete architectural design
-├── new-adapter-dev-guide.md
-├── platforms.md
-├── scorers.md
-└── specs/                # Historical feature specifications and designs
-    └── 00X-feature-name/
+├── diagrams/                 # Architecture diagrams
+├── foundry/
+│   ├── getting-started/      # quickstart.md
+│   └── guides/               # architecture, benchmarks, converters, new-adapter-dev-guide, platforms, scorers
+└── smoke-test.md             # Ordered local gate
 ```
 
 ---
@@ -103,7 +111,7 @@ This library uses **hexagonal architecture** (also known as ports and adapters):
 - **Core** defines port interfaces, validates inputs, and dispatches to adapters (`run_eval`, `EvalRunner`)
 - **Adapters** implement Core's Protocol interfaces and connect to external systems (two types):
   - **Platform Adapters:** Connect to evaluation platforms (Braintrust, MLflow, LangFuse, Local)
-  - **Scorer Adapters:** Connect to scoring libraries (AgentEvals, Autoevals, Custom)
+  - **Scorer Adapters:** Connect to scoring libraries (AgentEvals, Autoevals), plus the native StateMatch and ToolCall*Match scorers and your own
 
 ### Key Principles
 
@@ -125,7 +133,7 @@ This library uses **hexagonal architecture** (also known as ports and adapters):
 The agent-evals library is designed for easy extensibility through two types of adapters:
 
 - **Platform Adapters**: Control WHERE and HOW evaluations run (Braintrust, MLflow, LangFuse, Local)
-- **Scorer Adapters**: Define WHAT metrics to evaluate (AgentEvals, Autoevals, Custom scorers)
+- **Scorer Adapters**: Define WHAT metrics to evaluate (AgentEvals, Autoevals, native and custom scorers)
 
 Both adapter types use Protocol interfaces for seamless integration without inheritance requirements.
 
@@ -133,7 +141,7 @@ Both adapter types use Protocol interfaces for seamless integration without inhe
 
 **Platform Adapters:**
 - Implement the `Platform` Protocol with `evaluate()`, `aevaluate()`, and `pull_traces()` methods
-- Register with `@register_adapter("platform_name")`
+- Register with `@platform_registry.register("platform_name")` (from `agent_evals.core._registries`)
 - Handle data conversion between unified types and platform-specific formats
 
 **Scorer Adapters:**
@@ -152,8 +160,9 @@ Study these complete examples:
 - [`local.py`](src/agent_evals/adapters/platforms/local.py) - Internal orchestration pattern
 
 **Scorer Adapters:**
-- [`autoevals.py`](src/agent_evals/adapters/scorers/autoevals.py) - External library wrappers (25+ scorers)
+- [`autoevals.py`](src/agent_evals/adapters/scorers/autoevals.py) - External library wrappers (18 scorers)
 - [`agentevals.py`](src/agent_evals/adapters/scorers/agentevals.py) - Trajectory evaluation patterns
+- [`state.py`](src/agent_evals/adapters/scorers/state.py) and [`tool_calls.py`](src/agent_evals/adapters/scorers/tool_calls.py) - Native scorers with no external dependency
 
 ### Detailed Guide
 
@@ -177,6 +186,9 @@ When contributing new features to agent-evals, consider adding corresponding exa
 ---
 
 ## Testing & Quality
+
+For the ordered local gate, see
+[Smoke Test](docs/smoke-test.md).
 
 ### Running Tests
 
@@ -205,9 +217,9 @@ uv run ruff check .      # Check for issues
 uv run ruff format .     # Auto-format code
 
 # Type check
-uv run ty check          # Fast type checker
+uv run ty check src      # Fast type checker
 
-# Run all quality checks
+# Run the pre-commit hook set (unit tests only; bandit is in `just lint`)
 uv run pre-commit run --all-files
 ```
 
@@ -227,14 +239,16 @@ uv run pre-commit run --all-files
 All tests must use `ExampleData` instances (Pydantic models), not plain dicts:
 
 ```python
-from agent_evals import ExampleData
+from agent_evals import ExampleData, ExpectedResult
 
 # ✅ Correct - ExampleData instance
 dataset = [
     ExampleData(
         input="What's 2+2?",
-        expected="4",
-        context={"user_id": "test123"}  # Optional context for scorers
+        expected=ExpectedResult(
+            expected="4",
+            context={"user_id": "test123"},  # Optional context for scorers
+        ),
     )
 ]
 
@@ -255,7 +269,7 @@ dataset = [{"input": "What's 2+2?", "expected": "4"}]
 
 ## Architectural Governance
 
-This project follows strict architectural principles (hexagonal architecture, Protocol-driven interfaces, async-first I/O, zero breaking changes to public API). See [docs/foundry/guides/architecture.md](docs/foundry/guides/architecture.md) for the full rationale.
+This project follows strict architectural principles (hexagonal architecture, Protocol-driven interfaces, async-first I/O, public API removals only in a major release with migration guidance). See [docs/foundry/guides/architecture.md](docs/foundry/guides/architecture.md) for the full rationale.
 
 ### Architectural Compliance
 
@@ -321,7 +335,7 @@ git merge upstream/develop
 - [ ] All tests pass (`uv run pytest`)
 - [ ] Code is formatted (`uv run ruff format .`)
 - [ ] No linter errors (`uv run ruff check .`)
-- [ ] Type checks pass (`uv run ty check`)
+- [ ] Type checks pass (`uv run ty check src`)
 - [ ] Architectural compliance verified
 - [ ] Tests added for new features
 - [ ] Documentation updated
@@ -329,11 +343,11 @@ git merge upstream/develop
 
 ### Adding to `__all__` (the public API)
 
-Names in `agent_evals.__all__` are contract. Each name must pass the test "a user, on the documented path, has to write this name in their own source code." Per issue #198, drift between aspirational and actual public surface is the failure mode this checklist prevents.
+Names in `agent_evals.__all__` are contract. Each export must serve a documented user need, including entry points, return types, exceptions, and extension interfaces. Drift between aspirational and actual public surface is the failure mode this checklist prevents.
 
 If your PR adds a name to `__all__`:
 
-- [ ] **Documented user-need exists.** The name is referenced in `README.md`, `docs/foundry/guides/scorers.md`, `docs/foundry/guides/benchmarks.md`, `docs/foundry/guides/converters.md`, `docs/foundry/guides/platforms.md`, or appears in example code in a known consumer repo or `.scratch/` project (the authoritative consumer-repo list lives in CLAUDE.md's public-API section — keep it consistent there).
+- [ ] **Documented user-need exists.** The name is referenced in `README.md`, `docs/foundry/guides/scorers.md`, `docs/foundry/guides/benchmarks.md`, `docs/foundry/guides/converters.md`, `docs/foundry/guides/platforms.md`, or appears in example code in a known consumer project (assess compatibility with known consumers, per CLAUDE.md's public-API rule).
 - [ ] **No alternative public path serves the same need.** A user can't accomplish the same task through a different documented entry point.
 - [ ] **Rationale stated in PR description.** One-line justification that updates CLAUDE.md's per-name rationale table.
 

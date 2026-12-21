@@ -8,7 +8,7 @@ Pins the benchmark path (``BenchmarkRunner.run_async``, the engine behind
 adapter, and the result-merging path all interoperate against a real MLflow
 server with no per-platform branching in user code.
 
-This is the regression guard for issue #239: ``BenchmarkRunner`` hands the
+This is the regression guard for the nested-event-loop bug: ``BenchmarkRunner`` hands the
 adapter an ``async def`` task (wrapping the always-async ``BaseAgent.run_case``).
 Before the ``asyncio.to_thread`` offload in ``MLflowPlatform.aevaluate``, that
 async task raised ``MlflowException: Detected a running event loop``, so the
@@ -46,7 +46,7 @@ async def test_benchmark_runs_on_mlflow_platform(
     The benchmark runner wraps ``BaseAgent.run_case`` (async) in an async
     task. The mlflow adapter must offload its blocking ``genai.evaluate`` so
     that async task runs to completion instead of raising on the nested
-    ``asyncio.run`` (issue #239).
+    ``asyncio.run``.
     """
     from agent_evals.benchmark.loader import load_benchmark
     from agent_evals.benchmark.runner import BenchmarkRunner

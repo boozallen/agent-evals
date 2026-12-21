@@ -4,7 +4,7 @@ Agent-evals supports multiple evaluation platforms. Switch platforms by changing
 
 ## Local (Default)
 
-Results saved to local filesystem (`~/.agent-evals/experiments/`). No account or API key needed.
+Results saved to the local filesystem (`./local_eval_results/experiments/<experiment>-<uuid>/` by default; set `LocalConfig(output_dir=...)` to change the root). No account or API key needed.
 
 ```python
 from agent_evals import run_eval_async
@@ -19,6 +19,18 @@ result = await run_eval_async(
 ```
 
 `experiment` is optional — if omitted, a timestamped name is generated automatically. `LocalConfig` has no `project` field.
+
+### Encryption at rest
+
+Local results are written as plain JSON by default. To encrypt them with AES-256-GCM, set `FOUNDRY_EVALS_ENABLE_ENCRYPTION=true` and set `FOUNDRY_EVALS_ENCRYPTION_KEY` to a 64-character hex key. Encryption covers `metadata.json`, `results.jsonl`, `summary.json`, and benchmark reports.
+
+These settings raise an error when the local platform starts or a benchmark report is written.
+
+- `FOUNDRY_EVALS_ENCRYPTION_KEY` is set but the flag is not `true`. This raises `ValueError`. Set the flag to encrypt, or unset the key to write plain JSON.
+- The flag has a value other than `true` or `false`. This raises `ValueError`.
+- The flag is `true` and the key is missing or invalid. This raises `AgentCreationError`.
+
+Read encrypted files with `read_encrypted_file` and `read_encrypted_jsonl` from `agent_evals`. They read only encrypted files. On an unencrypted file they log a warning. `read_encrypted_file` returns `None` and `read_encrypted_jsonl` skips the line.
 
 ## Braintrust
 
@@ -92,6 +104,17 @@ result = await run_eval_async(
 
 `experiment` is required and maps to the run name shown in the LangFuse UI. `description` and `metadata={...}` are optional.
 
+### Supported LangFuse servers
+
+The adapter works with LangFuse Cloud, self-hosted LangFuse v4, and self-hosted LangFuse v3, through the `langfuse` Python SDK 4.0 or newer. Runs are written the same way on all three. Reads (`pull_traces`) go through the API each server serves:
+
+| Server | Read API |
+|---|---|
+| LangFuse Cloud, self-hosted LangFuse v4 | v2 Observations API (`GET /api/public/v2/observations`). LangFuse v4 deployments answer the v1 trace API with 404, so the adapter reads through the v2 API there. |
+| Self-hosted LangFuse v3 | v1 trace API (`GET /api/public/traces`). LangFuse v3 has no v2 Observations API, so the adapter switches to the v1 API when the first read gets a 404. |
+
+LangFuse v4 has no trace objects, so on v4 a trace's input, output, metadata, session and user are those of its root observation: the one with no parent, or the one the LangFuse SDK marked as the application's root, which can keep an upstream parent. The v2 API returns input and output as stored strings, and the adapter parses JSON back into the value that was logged. The v2 API also cuts metadata values longer than 200 characters unless the request names their keys, so the adapter names every metadata key it reads: `expected_metadata_key` and each `metadata.<key>` in `filter`.
+
 ### LangFuse `pull_traces` sources
 
 `pull_traces` exports platform history as a dataset you can re-evaluate. LangFuse has two sources, selected explicitly by `config["source"]`:
@@ -122,8 +145,8 @@ The source is **never inferred**. `session_id` was an accepted-and-ignored key b
 
 Two things about raw traces differ from a dataset, and both are deliberate:
 
-- **`limit` is a total budget, not a page size** — the opposite of LangFuse's own per-page `limit`. Listing requests are ordered `timestamp.desc`, which is also what gives positional pagination a defined order so a record cannot fall between two pages. The order is single-field, so records sharing an identical timestamp (plausible under batch ingestion) can reorder between requests; narrow the query rather than relying on a boundary if you need exactness.
-- **A raw trace carries no answer key**, so examples come back with `expected=None` unless you nominate a metadata field via `expected_metadata_key`. No field is inferred — a metadata key that resembles an answer key may be an unrelated annotation. Comparison scorers report the absence by name (see [scorers.md](scorers.md)) rather than scoring against an empty string.
+- **`limit` is a total budget, not a page size** — the opposite of LangFuse's own per-page `limit`. The v2 Observations API always lists most recent first and pages by cursor. On a v3 server, listing requests are ordered `timestamp.desc`, which is also what gives positional pagination a defined order so a record cannot fall between two pages. That order is single-field, so records sharing an identical timestamp (plausible under batch ingestion) can reorder between requests; narrow the query rather than relying on a boundary if you need exactness.
+- **A raw trace carries no answer key**, so examples come back with `expected=None` unless you nominate a metadata field via `expected_metadata_key`. No field is inferred — a metadata key that resembles an answer key may be an unrelated annotation. Comparison scorers report the absence by name (see [Scorers](scorers.md)) rather than scoring against an empty string.
 
 ## Where `pull_traces` filtering is applied
 
@@ -135,9 +158,9 @@ The three adapters that implement `pull_traces` do not all apply filtering in th
 | MLflow | `filter` (forwarded to `search_traces`) | — |
 | LangFuse | `session_id`, `user_id`, `limit` | `filter` |
 
-LangFuse is the one that differs, and not by choice: its `api.trace.list` accepts a `filter` of its own, but the SDK documents that when supplied it **takes precedence over** the `userId`, `sessionId`, `name`, `tags`, `version`, `release`, `environment`, and timestamp query parameters. Forwarding a clause through it would not merely fail to parse — it would silently discard the session and user selection and return a plausible result set answering a question nobody asked.
+LangFuse is the one that differs, and not by choice: both of its read APIs (`api.observations.get_many` and v3's `api.trace.list`) accept a `filter` of their own, but the SDK documents that when supplied it **takes precedence over** the other query parameters, `userId`, `sessionId` and the time range among them. Forwarding a clause through it would not merely fail to parse — it would silently discard the session and user selection and return a plausible result set answering a question nobody asked.
 
-Because it is applied client-side, the LangFuse clause form is this library's own small grammar rather than LangFuse's: one or more `<field> <op> <value>` comparisons joined by `AND`, with operators `=`, `!=`, `>`, `>=`, `<`, `<=`. Fields are `id`, `session_id`, `user_id`, `input`, `output`, and `metadata.<key>`. Anything outside that — `OR`, `LIKE`, parentheses, an unknown field — raises a `ValueError` naming the token it could not interpret, so the limitation surfaces at the call rather than as a wrong result set in your numbers. Score thresholds (`scores.Factuality > 0.8`, valid in Braintrust's BTQL) are rejected with that reason: a LangFuse trace listing returns score *IDs*, not values.
+Because it is applied client-side, the LangFuse clause form is this library's own small grammar rather than LangFuse's: one or more `<field> <op> <value>` comparisons joined by `AND`, with operators `=`, `!=`, `>`, `>=`, `<`, `<=`. Fields are `id`, `session_id`, `user_id`, `input`, `output`, and `metadata.<key>`. Anything outside that — `OR`, `LIKE`, parentheses, an unknown field — raises a `ValueError` naming the token it could not interpret, so the limitation surfaces at the call rather than as a wrong result set in your numbers. Score thresholds (`scores.Factuality > 0.8`, valid in Braintrust's BTQL) are rejected with that reason: a LangFuse trace listing returns no score values.
 
 A `filter` passed with the LangFuse dataset source also raises. Accepting it and dropping it is the same defect wearing a friendlier face.
 

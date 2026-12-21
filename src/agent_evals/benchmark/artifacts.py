@@ -18,9 +18,10 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from foundry_agent_core.encryption import encrypt, load_encryption_key
+from foundry_agent_core.encryption import encrypt
 
 from agent_evals.benchmark.types import BenchmarkResult
+from agent_evals.core.at_rest import load_at_rest_key
 
 _MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MiB — symmetric with _readers.py
 
@@ -114,7 +115,7 @@ def _write_report(
     Raises:
         ValueError: `filename` was supplied and could redirect the write.
     """
-    key = load_encryption_key("FOUNDRY_EVALS_ENCRYPTION_KEY")
+    key = load_at_rest_key()
     name = (
         _validate_filename(filename)
         if filename is not None
@@ -129,6 +130,10 @@ def _write_report(
     out_dir = Path(results_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / name
-    envelope = encrypt({"content": content}, key)
-    path.write_text(json.dumps(envelope))
+    if key is None:
+        path.write_text(content, encoding="utf-8")
+    else:
+        path.write_text(
+            json.dumps(encrypt({"content": content}, key)), encoding="utf-8"
+        )
     return path

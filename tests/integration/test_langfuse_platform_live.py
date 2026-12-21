@@ -28,6 +28,7 @@ from agent_evals import (
     run_eval_async,
 )
 from agent_evals.adapters.platforms.langfuse import LangfuseConfig
+from agent_evals.adapters.platforms.langfuse_client import _RealLangfuseClient
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("LANGFUSE_HOST"),
@@ -181,18 +182,27 @@ async def test_task_exception_recorded_server_side() -> None:
         platform=LangfuseConfig(experiment=f"live-server-{marker}"),
     )
 
-    # Allow pending trace writes to flush before reading them back.
-    await asyncio.sleep(1.0)
-
     lf = get_client()
-    traces = lf.api.trace.list(limit=50).data
+    lf.flush()
 
-    found_inputs = set()
-    for t in traces[:20]:
-        full = lf.api.trace.get(t.id)
-        output_str = str(full.output) if full.output is not None else ""
-        for suffix in ("alpha", "beta"):
-            if f"server-check-{marker}-{suffix}" in output_str:
-                found_inputs.add(suffix)
+    # Read back through the adapter's own read path, which serves Langfuse
+    # v4 (the v2 Observations API) and a self-hosted v3 (the v1 trace API)
+    # alike. The server ingests asynchronously, so the traces can appear a
+    # few seconds after the flush.
+    found_inputs: set[str] = set()
+    for _ in range(30):
+        records = _RealLangfuseClient(lf).list_traces(limit=50)
+        found_inputs = {
+            suffix
+            for record in records
+            for suffix in ("alpha", "beta")
+            if f"server-check-{marker}-{suffix}" in str(record.output)
+        }
+        if found_inputs == {"alpha", "beta"}:
+            break
+        await asyncio.sleep(1.0)
 
     assert found_inputs == {"alpha", "beta"}
+    # A trace read by id (the dataset source's path) reaches the same server.
+    matching = [r for r in records if f"server-check-{marker}-" in str(r.output)]
+    assert _RealLangfuseClient(lf).get_trace_output(matching[0].id) is not None

@@ -89,7 +89,7 @@ class TestBraintrustDatasetContextPreservation:
             recorded = fake.evals[0]["data"][0]
             assert isinstance(recorded["expected"], ExpectedResult)
             assert recorded["expected"].context == EXPECTED_TRAJECTORY_CONTEXT
-            # Pin spec 029: _convert_to_platform_dataset emits only
+            # Pin: _convert_to_platform_dataset emits only
             # input/expected/metadata. No `output` key, even when the
             # user pre-populates ExampleData.output (which they didn't
             # here, but the assertion holds either way).

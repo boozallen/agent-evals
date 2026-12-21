@@ -56,14 +56,14 @@ def test_aevaluate_uses_injected_session_not_real_wrapper():
 
 
 def test_aevaluate_drives_async_task_to_completion():
-    """An async user task is awaited to a real value, not left as a coroutine (issue #239).
+    """An async user task is awaited to a real value, not left as a coroutine.
 
     Server-less regression guard for the ``asyncio.to_thread`` offload: the
     benchmark layer always hands ``aevaluate`` an ``async def`` task. The fake
     session reproduces MLflow's real failure mode — its ``new_event_loop()``
     handling raises ``RuntimeError: Cannot run the event loop while another
     loop is running`` if the adapter were to call ``session.evaluate`` inline
-    on the running ``aevaluate`` loop (the pre-#239 bug). Because ``aevaluate``
+    on the running ``aevaluate`` loop (the earlier bug). Because ``aevaluate``
     now offloads via ``asyncio.to_thread``, ``session.evaluate`` runs on a
     loop-free worker thread and the async task's awaited output flows through
     to the result. This pins the fix without needing a live MLflow server.

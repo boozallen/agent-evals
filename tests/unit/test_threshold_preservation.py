@@ -99,7 +99,7 @@ class TestBraintrustThresholdPreservation:
         score = result.examples[0].scores["JSONDiff"]
         assert score.value == pytest.approx(0.996)
         assert score.passed is False, (
-            "0.996 must fail against a threshold of 1.0 — see issue #205's "
+            "0.996 must fail against a threshold of 1.0 — see the "
             "Braintrust threshold-preservation contract."
         )
 
@@ -807,7 +807,7 @@ class TestLangfuseThresholdPreservation:
         score = result.examples[0].scores["JSONDiff"]
         assert score.value == pytest.approx(0.996)
         assert score.passed is False, (
-            "0.996 must fail against a threshold of 1.0 — see issue #201's "
+            "0.996 must fail against a threshold of 1.0 — see the "
             "Langfuse threshold-preservation contract."
         )
 

@@ -62,9 +62,6 @@ Available Scorers:
     Graph Trajectory Evaluators (LangGraph):
     • GraphTrajectoryStrictMatch (sync): Graph node sequence matching
     • GraphTrajectoryLLMAsJudge (async): LLM-based graph trajectory assessment
-
-For detailed usage examples, see docs/scorers.md.
-See CONTRIBUTING.md for implementation patterns (if adding new wrappers).
 """
 
 import logging

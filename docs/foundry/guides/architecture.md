@@ -8,9 +8,9 @@
 
 ## 📚 Documentation Guide
 
-- **[README.md](https://github.com/boozallen/agent-evals/blob/main/README.md)** - Using the library (start here for users/consumers)
-- **[architecture.md](architecture.md)** - Design decisions and rationale (you are here)
-- **[CONTRIBUTING.md](https://github.com/boozallen/agent-evals/blob/main/CONTRIBUTING.md)** - Implementation patterns and contribution guide
+- **[README.md](../../../README.md)** - Using the library (start here for users/consumers)
+- **architecture.md** - Design decisions and rationale (you are here)
+- **[CONTRIBUTING.md](../../../CONTRIBUTING.md)** - Implementation patterns and contribution guide
 
 ---
 
@@ -67,7 +67,7 @@ flowchart LR
     style Ports fill:#F5A623,stroke:#C17D11,stroke-width:2px,color:#fff
 ```
 
-This overview shows both component organization and dependency relationships in a single view. For more detailed visualizations with separate layer organization and dependency diagrams, see [System Architecture Diagrams](../diagrams/system-architecture.md).
+This overview shows both component organization and dependency relationships in a single view. For more detailed visualizations with separate layer organization and dependency diagrams, see [System Architecture Diagrams](../../diagrams/system-architecture.md).
 
 **Component Relationships:**
 
@@ -179,7 +179,7 @@ sequenceDiagram
 7. **Adapter converts:** Transforms platform result to unified `EvalResult`
 8. **Adapter → Runner → API → Consumer:** Returns `EvalResult` with scores, examples, and platform URL
 
-**Note:** This flow applies to both live and historical evaluation modes. For details on how the framework supports both execution patterns through a unified interface, see [Evaluation Modes](../diagrams/evaluation-modes.md).
+**Note:** This flow applies to both live and historical evaluation modes. For details on how the framework supports both execution patterns through a unified interface, see [Evaluation Modes](../../diagrams/evaluation-modes.md).
 
 ---
 
@@ -254,7 +254,7 @@ Dataset provides BOTH types of reference data:
 - `input`: The question/task
 - `expected`: Reference answer for string scorers
 - `output.context.outputs`: Actual trajectory for trajectory scorers
-- `output.context.reference_outputs`: Expected trajectory for trajectory scorers
+- `expected.context.reference_outputs`: Expected trajectory for trajectory scorers
 
 **How it works - each scorer extracts what it needs:**
 
@@ -286,7 +286,8 @@ ExampleData separates data for different scorer types:
 │ output:                                         │
 │    context:                                     │
 │       outputs: [trajectory]    ← Actual path    │
-│       reference_outputs: [...] ← Expected path  │
+│ expected.context:                               │
+│    reference_outputs: [...]    ← Expected path  │
 └─────────────────────────────────────────────────┘
                  ↓
 Both scorers called with same signature:
@@ -356,7 +357,7 @@ graph LR
 
 **Interface Contract:**
 
-Platform adapters implement the `Platform` Protocol (see [src/agent_evals/core/ports/platform.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/core/ports/platform.py)):
+Platform adapters implement the `Platform` Protocol (see [src/agent_evals/core/ports/platform.py](../../../src/agent_evals/core/ports/platform.py)):
 
 **Why This Design:**
 
@@ -365,7 +366,7 @@ The pattern enforces consistent structure while enabling flexibility:
 - **Flexibility:** Adapters choose SDK delegation (Braintrust/MLflow/LangFuse) or internal orchestration (Local)
 - **Portability:** Unified EvalResult enables platform switching with one parameter
 
-This adapter pattern enables complete independence between platform and scorer choices - any platform works with any scorer combination. See [Adapter Architecture](../diagrams/adapter-architecture.md) for the full independence matrix and usage examples.
+This adapter pattern enables complete independence between platform and scorer choices - any platform works with any scorer combination. See [Adapter Architecture](../../diagrams/adapter-architecture.md) for the full independence matrix and usage examples.
 
 **What happens inside `adapter.evaluate()`?**
 
@@ -399,7 +400,7 @@ Adapters MUST invoke the user task as `task(input_value)`, where `input_value` i
 
 Adapters that integrate with SDKs whose native task-call shape differs (langfuse's `task(item={"input": ..., "expected_output": ..., "metadata": ...})` is the historical example) MUST unwrap the SDK shape inside the adapter before calling the user's task. The unwrap belongs in the *concrete* adapter — that's what hexagonal layering is for. See `LangFusePlatform._make_safe_task` for the canonical pattern.
 
-The contract lives on the `Platform` Protocol docstring (`core/ports/platform.py`) as the single source of truth and is mechanically pinned by `tests/validation/test_platform_contract.py`, which runs the same task body against every adapter and asserts each one executes the body successfully against a bare value (proven by output content). If a future adapter author drifts from the contract, that test fires before merge.
+The contract lives on the `Platform` Protocol docstring ([`core/ports/platform.py`](../../../src/agent_evals/core/ports/platform.py)) as the single source of truth and is mechanically pinned by [`tests/validation/test_platform_contract.py`](../../../tests/validation/test_platform_contract.py), which runs the same task body against every adapter and asserts each one executes the body successfully against a bare value (proven by output content). If a future adapter author drifts from the contract, that test fires before merge.
 
 **Adapter Testability Pattern (wrapper port + flat fake):**
 
@@ -498,7 +499,7 @@ Each adapter has its **own** port (`LangfuseClientPort`, `MlflowSessionPort`, `B
 **What gets wrapped vs. passed through:**
 
 - **Wrap:** *Service-like* SDK objects (clients, sessions, experiments-in-progress) and any nested attribute traversal the adapter performs (e.g., `client.api.trace.get(id).observations[-1].output` becomes `client.get_trace_output(id)`).
-- **Pass through:** *Value-like* SDK objects (`ExperimentResult`, `EvalCase`, `Feedback`). The adapter's existing `_convert_from_platform_result` already handles these defensively via `getattr`. SDK-shape drift in value types is supposed to surface in the live integration test (`tests/integration/test_<name>_adapter_live.py`), not be hidden by the wrapper.
+- **Pass through:** *Value-like* SDK objects (`ExperimentResult`, `EvalCase`, `Feedback`). The adapter's existing `_convert_from_platform_result` already handles these defensively via `getattr`. SDK-shape drift in value types is supposed to surface in the live integration test (`tests/integration/test_<name>_platform_live.py`), not be hidden by the wrapper.
 
 **What this pattern intentionally does NOT do:**
 
@@ -508,17 +509,17 @@ Each adapter has its **own** port (`LangfuseClientPort`, `MlflowSessionPort`, `B
 
 **Worked example (two-file shape):** Future adapter PRs follow this layout:
 
-- `src/agent_evals/adapters/platforms/langfuse.py` — the adapter itself (`LangFusePlatform` + its conversion helpers). Imports the port and wrapper from the sibling file.
-- `src/agent_evals/adapters/platforms/langfuse_client.py` — the SDK seam (`LangfuseClientPort` Protocol + `_RealLangfuseClient` wrapper + `DatasetItemRecord` dataclass). ~150 LOC of focused, isolated code an onboarding reader can review in one click without scrolling past adapter internals.
-- `tests/helpers/fake_langfuse.py` — the flat fake (`FakeLangfuseClient` implementing the port).
+- [`src/agent_evals/adapters/platforms/langfuse.py`](../../../src/agent_evals/adapters/platforms/langfuse.py) — the adapter itself (`LangFusePlatform` + its conversion helpers). Imports the port and wrapper from the sibling file.
+- [`src/agent_evals/adapters/platforms/langfuse_client.py`](../../../src/agent_evals/adapters/platforms/langfuse_client.py) — the SDK seam (`LangfuseClientPort` Protocol + `_RealLangfuseClient` wrapper + `DatasetItemRecord` dataclass). ~150 LOC of focused, isolated code an onboarding reader can review in one click without scrolling past adapter internals.
+- [`tests/helpers/fake_langfuse.py`](../../../tests/helpers/fake_langfuse.py) — the flat fake (`FakeLangfuseClient` implementing the port).
 
 The two-file split is **progressive disclosure**: a reader picking up the adapter starts in `langfuse.py` and sees `LangFusePlatform`'s public methods first; they click through to `langfuse_client.py` only when they need to understand what the adapter needs from the SDK. The split was added after an original retrofit had everything colocated.
 
-Future adapter authors should establish their `<name>_client.py` file from the start. The Langfuse adapter went through one retrofit cycle (an earlier "fake-the-SDK" approach was replaced once it became clear the fake had to mirror the SDK's nested `client.api.trace.get(...)` chain to be useful — see the spec's revision note for the full retrospective). Starting from the wrapper-port template skips that round-trip.
+Future adapter authors should establish their `<name>_client.py` file from the start. The Langfuse adapter went through one retrofit cycle (an earlier "fake-the-SDK" approach was replaced once it became clear the fake had to mirror the SDK's nested `client.api.trace.get(...)` chain to be useful). Starting from the wrapper-port template skips that round-trip.
 
 **Worked example #2 — Braintrust adapter (single-method port):**
 
-The Braintrust port has *one* method (`run_eval`), not four like Langfuse's. This asymmetry is intentional and the spec captures why: Braintrust's adapter makes exactly one SDK call (`braintrust.EvalAsync`), has no equivalent of Langfuse's nested `client.api.trace.get(id).observations[-1].output` chain to flatten, and has no SDK auth probe (the Braintrust SDK doesn't expose one — auth is environmental). The env-var presence check stays in the adapter as a boundary guard, not a port method, because `os.getenv` is not an SDK collaboration. `EvalCase` construction moves *into* the wrapper so the adapter passes plain dicts; the wrapper speaks SDK types.
+The Braintrust port has *one* method (`run_eval`), not four like Langfuse's. This asymmetry is intentional: Braintrust's adapter makes exactly one SDK call (`braintrust.EvalAsync`), has no equivalent of Langfuse's nested `client.api.trace.get(id).observations[-1].output` chain to flatten, and has no SDK auth probe (the Braintrust SDK doesn't expose one — auth is environmental). The env-var presence check stays in the adapter as a boundary guard, not a port method, because `os.getenv` is not an SDK collaboration. `EvalCase` construction moves *into* the wrapper so the adapter passes plain dicts; the wrapper speaks SDK types.
 
 `_RealBraintrustClient`'s constructor takes the `braintrust` *module* (not a client instance — Braintrust has no client object), and stores it as `self._sdk` exactly as Langfuse's wrapper stores its SDK client. Wrapper-defensive-path tests pass `SimpleNamespace` stubs.
 
@@ -554,6 +555,7 @@ except Exception as e:
         name=scorer_name,
         value=0.0,
         passed=False,
+        error=str(e),
         metadata={"error": str(e)},
         reasoning="Scorer failed due to exception"
     )
@@ -561,17 +563,17 @@ except Exception as e:
 
 **Why This Design:**
 - ✅ Evaluations complete even if some scorers fail
-- ✅ Errors are first-class data (stored in Score.metadata["error"])
+- ✅ Errors are first-class data (stored in `Score.error`, mirrored in `Score.metadata["error"]`)
 - ✅ Users can distinguish "scored low" from "scorer failed"
-- ✅ Aggregate scores reflect only successful scorers
+- ✅ A failed scorer counts as 0.0 and not passed in the aggregates and marks the example failed, so a crash can never read as a pass
 - ✅ Transparent error reporting in results
 
 **Error Detection:**
 
 ```python
 # Check if a scorer failed
-if "error" in score.metadata:
-    print(f"Scorer failed: {score.metadata['error']}")
+if score.error is not None:
+    print(f"Scorer failed: {score.error}")
 else:
     print(f"Scorer succeeded: {score.value}")
 ```
@@ -648,11 +650,11 @@ An earlier iteration of this library defined an `AgentOutputConverter` Protocol 
 
 **The resulting shape:**
 
-- `core/types.py` defines `TaskResult.from_messages(openai_messages, **context) -> TaskResult` — the one library convention for wrapping normalized messages (messages land at `context["outputs"]`, output defaults to last assistant text). `**context` is the uniform extensibility slot: `final_state=`, `reference_outputs=`, or anything a custom scorer reads.
+- [`core/types.py`](../../../src/agent_evals/core/types.py) defines `TaskResult.from_messages(openai_messages, **context) -> TaskResult` — the one library convention for wrapping normalized messages (messages land at `context["outputs"]`, output defaults to last assistant text). `**context` is the uniform extensibility slot for run data: `final_state=`, or anything a custom scorer reads from the result; the reference trajectory belongs on the expected side, `ExpectedResult(expected="", context={"reference_outputs": [...]})`.
 - `adapters/converters/<framework>.py` each export a single free function `<framework>_to_openai(messages) -> list[dict]`. One job per function, named after the job. Converters no longer import `TaskResult` at all — they are pure `list[dict]` transformers, making adapter-independence contracts strictly easier to satisfy.
 - Non-default `output` cases (e.g., `mink-sdk` where `output=chat["response"]`) use the plain `TaskResult(...)` constructor. No framework-specific magic in any shared helper.
 
-**What this means for contributors:** adding a new framework's converter is one function, not a class + decorator + Protocol conformance + registry entry + wrapper. See `docs/converters.md` for the updated template.
+**What this means for contributors:** adding a new framework's converter is one function, not a class + decorator + Protocol conformance + registry entry + wrapper. See [Converters](converters.md) for the updated template.
 
 ---
 
@@ -662,7 +664,7 @@ An earlier iteration of this library defined an `AgentOutputConverter` Protocol 
 
 The benchmark layer used to ask each capability "which scorers run?" and each scenario "what reference data do you carry?" — two questions wired together by implicit field-name correlations (`expected_state` field on a scenario implied `StateMatch` ran on that capability). That coupling forced capability-wide scorer uniformity. If scenario A is best-checked by end-state assertions and scenario B by trajectory checks, the user had to either run every scorer on every scenario (and tolerate false-fail cells where the scorer had no reference data) or split the capability in two (polluting the diagnostic vector with a measurement-choice axis instead of a product-surface axis).
 
-The right shape collapses both questions into one declaration *per scenario*: "here is what success looks like." Each entry in the scenario's `success:` block names a registered success-checker type, with that type's YAML payload. `core/checks.py` defines the `CheckSpec` union (currently `StateCheck | ToolUseCheck`); parser classes in `adapters/success_checkers/` Pydantic-validate YAML payloads and produce `CheckSpec` instances via `to_spec()`; `_composition.compile_check(spec)` returns a `CompiledCheck` carrying the scorer + expected_context + scorer_config triple.
+The right shape collapses both questions into one declaration *per scenario*: "here is what success looks like." Each entry in the scenario's `success:` block names a registered success-checker type, with that type's YAML payload. [`core/checks.py`](../../../src/agent_evals/core/checks.py) defines the `CheckSpec` union (currently `StateCheck | ToolUseCheck`); parser classes in `adapters/success_checkers/` Pydantic-validate YAML payloads and produce `CheckSpec` instances via `to_spec()`; `_composition.compile_check(spec)` returns a `CompiledCheck` carrying the scorer + expected_context + scorer_config triple.
 
 Scorers themselves stay untouched. They don't learn about checkers, dispatch, or applicability — the runner never asks a scorer "should you run on this scenario?" because dispatch happens before the scorer is called. `Score` gains no `applicable` field, no tri-state. The benchmark loader walks `scenario.success.items()`, resolves each entry's parser class via the success-checker registry (`registry.get(name)(**payload)`), calls `.to_spec()`, then passes the spec to `compile_check` to get the scorer. Scenarios with identical scorer-sets group together; the runner makes one `run_eval_async` call per group and merges results so each scorer's denominator counts only the scenarios that declared the matching success checker. Markdown reports become truthful by construction.
 
@@ -672,7 +674,7 @@ Scorers themselves stay untouched. They don't learn about checkers, dispatch, or
 
 **Why no cross-family edge.** The parser→spec layer doesn't import scorers — it produces data. Scorer construction lives at the composition root (`_composition.compile_check`), where the bootstrap layer is allowed to depend on adapters per Contract 1. `import-linter` Contract 2 (`Adapter Family Independence`) has zero whitelist exceptions; every adapter family is mechanically peer-isolated.
 
-**The registry as the single seam.** `agent_evals.core._registries` exports a `success_checker_registry` instance (an `AdapterRegistry[type]`). Concrete parser modules decorate their classes with `@success_checker_registry.register("name")`. The benchmark loader resolves a parser by `cls = registry.get(key); instance = cls(**payload)`, then calls `instance.to_spec()`. The composition root (`_composition.py`) re-exports the default registry; consumers either accept the default or inject a fresh `_SuccessCheckerRegistry()` instance for tests. Nothing in `core/` or `benchmark/` imports concrete parser classes by module path.
+**The registry as the single seam.** `agent_evals.core._registries` exports a `success_checker_registry` instance (an `AdapterRegistry[type]`). Concrete parser modules decorate their classes with `@success_checker_registry.register("name")`. The benchmark loader resolves a parser by `cls = registry.get(key); instance = cls(**payload)`, then calls `instance.to_spec()`. The composition root ([`_composition.py`](../../../src/agent_evals/_composition.py)) resolves the default through `_get_success_checker_registry()`; consumers either accept the default or inject a fresh `_SuccessCheckerRegistry()` instance for tests. Nothing in `core/` or `benchmark/` imports concrete parser classes by module path.
 
 **Why `success:` lives on the scenario, not the capability.** A capability is a product-surface grouping (`lights`, `weather`, `multi-step planning`). The choice of how to measure success for a particular scenario is a measurement-method axis that's orthogonal to the product-surface grouping. Forcing them to share an axis (the old capability-wide `scorers:` list) was the original bug. Letting each scenario declare its own success, with the loader grouping by shared scorer-sets after the fact, restores the orthogonality.
 
@@ -681,11 +683,11 @@ Scorers themselves stay untouched. They don't learn about checkers, dispatch, or
 2. Extend the `CheckSpec` union
 3. Add a `case` arm in `_composition.compile_check`
 4. Write a Pydantic parser in `adapters/success_checkers/<name>.py` decorated with `@success_checker_registry.register("yaml_key")`
-5. Add eager import + `__all__` entry in `adapters/success_checkers/__init__.py`
+5. Add eager import + `__all__` entry in [`adapters/success_checkers/__init__.py`](../../../src/agent_evals/adapters/success_checkers/__init__.py)
 
-Test: parametric coverage in `tests/unit/test_compile_check.py`, parser contract tests in `tests/unit/adapters/success_checkers/test_<name>.py`.
+Test: parametric coverage in [`tests/unit/test_compile_check.py`](../../../tests/unit/test_compile_check.py), parser contract tests in `tests/unit/adapters/success_checkers/test_<name>.py`.
 
-**`ToolUseCheckParser` dispatches to five scorer factories** (via `compile_check`). The `match_calls` field selects between `ToolCallExactMatch` (`exact`), `ToolCallSupersetMatch` (`superset`), `ToolCallSubsetMatch` (`subset`), `ToolCallUnorderedMatch` (`unordered`), and `ToolCallAnyMatch` (`any_of`). All five are native to this codebase (under `adapters/scorers/tool_calls.py`), agentevals-free, and operate on tool-call frames only — chosen over agentevals wrappers so YAML references list expected tool calls without padding for tool-response or prose frames. The dispatch lives in `compile_check`; the registry layer doesn't see the per-mode branching.
+**`ToolUseCheckParser` dispatches to five scorer factories** (via `compile_check`). The `match_calls` field selects between `ToolCallExactMatch` (`exact`), `ToolCallSupersetMatch` (`superset`), `ToolCallSubsetMatch` (`subset`), `ToolCallUnorderedMatch` (`unordered`), and `ToolCallAnyMatch` (`any_of`). All five are native to this codebase (under [`adapters/scorers/tool_calls.py`](../../../src/agent_evals/adapters/scorers/tool_calls.py)), agentevals-free, and operate on tool-call frames only — chosen over agentevals wrappers so YAML references list expected tool calls without padding for tool-response or prose frames. The dispatch lives in `compile_check`; the registry layer doesn't see the per-mode branching.
 
 **`match_args` direction is uniform across all five list-level modes.** `subset = actual ⊆ reference`, `superset = reference ⊆ actual`, `exact = equality`, `ignore = no comparison`. The list axis (`match_calls`) and args axis (`match_args`) compose orthogonally — the same args-mode word means the same containment regardless of which list-level mode is dispatched.
 
@@ -727,7 +729,7 @@ The dispatch key is the URI **scheme** (the part before `://`). `file` resolves 
 
 **Why no glob/`list()` method on the port (YAGNI).** An earlier draft included `list(uri) -> list[str]` for glob expansion (`file://capabilities/*.yaml`). Removed because (a) capabilities are added rarely enough that listing 5–10 files explicitly is not a real burden, and (b) `list()` was the source of cross-backend semantic ambiguity (S3 prefix vs POSIX glob; HTTPS has no listing convention; zero-match policy; sort-order guarantees). Adding `list()` later is additive-safe — Protocols can grow methods, and an existing reader without `list()` could be given a default returning `[uri]`. If the "drop a file in, auto-included" UX ever becomes load-bearing, that's the time to design the cross-backend contract.
 
-**Why "ConfigReader" (and not "Source", "Storage", "Loader").** SRP: results, prompts, and benchmark configs are different things with different reasons to change — they don't share a port. This port has one job: given a URI, return the bytes of a benchmark config (or part of one). Read-only, scoped to benchmark composition. "Reader" is the verb-form name that says exactly what it does. If results-writing ever needs a port, it becomes `BenchmarkResultWriter` — parallel structure, no overloaded vocabulary. "Source" was rejected as too vague (everything has a source); "Storage" overlapped with results-storage; "Loader" collided with `benchmark/loader.py` which composes capabilities at a different layer.
+**Why "ConfigReader" (and not "Source", "Storage", "Loader").** SRP: results, prompts, and benchmark configs are different things with different reasons to change — they don't share a port. This port has one job: given a URI, return the bytes of a benchmark config (or part of one). Read-only, scoped to benchmark composition. "Reader" is the verb-form name that says exactly what it does. If results-writing ever needs a port, it becomes `BenchmarkResultWriter` — parallel structure, no overloaded vocabulary. "Source" was rejected as too vague (everything has a source); "Storage" overlapped with results-storage; "Loader" collided with [`benchmark/loader.py`](../../../src/agent_evals/benchmark/loader.py) which composes capabilities at a different layer.
 
 **Why no cross-family edge.** Like `preconditions/`, readers don't compose anything — they hold no state, take a URI, return bytes. So `adapters/benchmark_config_readers/` has *no* cross-family edges. Both directions (`benchmark_config_readers → others` and `others → benchmark_config_readers`) are forbidden by import-linter contracts. The family is fully peer-isolated, exactly like `preconditions/`.
 
@@ -741,7 +743,7 @@ The dispatch key is the URI **scheme** (the part before `://`). `file` resolves 
 
 ### 9. Adapter Registry Injection
 
-Each adapter family owns a registry that maps string keys (from YAML, from public-API arguments, from user code) to a registered callable. All five families implement the same `AdapterRegistry[T]` Protocol from `core/ports/registry.py`:
+Each adapter family owns a registry that maps string keys (from YAML, from public-API arguments, from user code) to a registered callable. All five families implement the same `AdapterRegistry[T]` Protocol from [`core/ports/registry.py`](../../../src/agent_evals/core/ports/registry.py):
 
 ```python
 class AdapterRegistry(Protocol[T]):
@@ -754,7 +756,7 @@ The Protocol is *read-only*. Registration is the family's concern (each registry
 
 `get(key)` returns the registered callable. The caller invokes it with the family's specific construction shape: scorers call factories with kwargs (`factory(expected_state={"x": 1})`); success-checkers and preconditions call classes with payload dicts (`cls(**payload)`); config-readers and platforms call classes with no args. The differing shapes belong at the call site, not in the Protocol — uniform shape there would force one family to accommodate the union of all construction patterns.
 
-**Module-level instances.** All five `_<Family>Registry` classes and their default `<family>_registry` instances live together in `core/_registries.py` (a single underscore-prefixed core-private module). Concrete adapter modules decorate against the family's instance:
+**Module-level instances.** All five `_<Family>Registry` classes and their default `<family>_registry` instances live together in [`core/_registries.py`](../../../src/agent_evals/core/_registries.py) (a single underscore-prefixed core-private module). Concrete adapter modules decorate against the family's instance:
 
 ```python
 # adapters/scorers/state.py
@@ -775,7 +777,7 @@ def StateMatch(expected_state=None):
 | Number of instances | Exactly one, ever | Any number; default + N test instances |
 | How callers get it | Reach into `Registry.get_instance()` | Receive as injected parameter |
 
-Tests construct fresh `_<Family>Registry()` instances and pass them via the registry-injection parameter; the default is never mutated. Production code reaches the defaults from two places: `_composition.py` (via its `_get_<family>_registry()` lazy-getter helpers, for all 5 registries) and the family's `__init__.py` PEP 562 loader (for public-API re-exports). Both are accepted by the `Benchmark uses public surface only` contract's `ignore_imports` whitelist; the contract still forbids any other path into the registry modules.
+Tests construct fresh `_<Family>Registry()` instances and pass them via the registry-injection parameter; the default is never mutated. Production code reaches the defaults from two places: `_composition.py` (via its `_get_<family>_registry()` lazy-getter helpers, for all 5 registries), and each family's `__init__.py` re-exports its registry instance for direct callers. Contract 3 (`Benchmark may import only stable abstractions and the public API`) forbids `benchmark/` from importing `_composition` or any adapter module, so the benchmark layer only ever receives registries as parameters.
 
 **Adding a new adapter family.** Follow the pattern established by the five existing families:
 
@@ -783,10 +785,9 @@ Tests construct fresh `_<Family>Registry()` instances and pass them via the regi
 2. Add a `_<Family>Registry` class implementing `AdapterRegistry[T]` and a module-level `<family>_registry` instance to `core/_registries.py` (alongside the other five families). Use the shared `_same_registered(a, b)` helper from `core/ports/registry.py` for the duplicate-registration check (it handles module reload via module+qualname comparison).
 3. Concrete adapters in `adapters/<family>/<adapter>.py` decorate against `<family>_registry.register("name")` (imported from `agent_evals.core._registries`).
 4. The benchmark layer (or wherever needs the dispatch) accepts `<family>_registry: AdapterRegistry[T]` as a required keyword parameter; production callers wire the default through `_composition.py`, and tests inject fresh instances directly.
-5. Add a `_get_<family>_registry()` lazy-getter helper to `_composition.py` and have every public API entry point in `_composition.py` resolve the registry through it. Step 6 (`_LAZY` entry in `agent_evals/__init__.py`) covers the public-API exposure of the registry default itself.
-6. Add a loader function (`_load_<family>_registry`) and `_LAZY` entry in `agent_evals/__init__.py`.
-7. Add the new family to the `Benchmark uses public surface only` `ignore_imports` whitelist in `.importlinter` if its registration triggers a benchmark→adapters edge.
-8. `import-linter`'s `Adapter Family Independence` contract enforces no cross-family edges automatically.
+5. Add a `_get_<family>_registry()` lazy-getter helper to `_composition.py` and have every public API entry point in `_composition.py` resolve the registry through it.
+6. Do not add a benchmark→adapters edge: Contract 3 (`Benchmark may import only stable abstractions and the public API`) forbids `agent_evals.adapters` outright, and the benchmark layer reaches the new registry only through the `AdapterRegistry[T]` kwarg that `_composition.py` supplies.
+7. `import-linter`'s `Adapter Family Independence` contract enforces no cross-family edges automatically.
 
 The registry pattern is the single shape every new family follows. Don't ship `register_X` / `parse_X` / `list_X` free functions — they were tried (in earlier versions of the four older families) and ended up drifted across families. The Protocol-injection pattern collapses them into one shape.
 
@@ -794,7 +795,7 @@ The registry pattern is the single shape every new family follows. Don't ship `r
 
 ### 10. Endpoint Transport Validation in `core/`
 
-Every caller-supplied endpoint this library resolves itself is checked before anything connects to it. `core/transport.py` holds the whole rule: `is_secure_endpoint_value(value)` as a pure predicate, and `validate_secure_transport(field_name, value)` raising `ValueError` with an actionable message.
+Every caller-supplied endpoint this library resolves itself is checked before anything connects to it. [`core/transport.py`](../../../src/agent_evals/core/transport.py) holds the whole rule: `is_secure_endpoint_value(value)` as a pure predicate, and `validate_secure_transport(field_name, value)` raising `ValueError` with an actionable message.
 
 **Why `core/`, not a shared adapter helper.** The call sites are split across `adapters/platforms/` and `adapters/scorers/`, which the `Adapter Family Independence` contract forbids from importing each other. A helper in either family would be unreachable from the other, so the only home that both can import is downward into `core/`. That is not a workaround — the function is a pure string predicate over a value type with no I/O, which is exactly what `core/` is for.
 
@@ -807,9 +808,9 @@ Two properties are load-bearing and easy to break by accident:
 
 **Which values are validated, and which are not.** A value this library resolves and passes itself is validated. A collaborator the caller constructs and injects (`session=`, `client=`) is not — its transport was resolved by the caller, not here, so it is not this library's to police. `core/transport.py` names no adapter, platform, or optional dependency, per the `core/` prose rule.
 
-**The Open/Closed guard.** `tests/validation/test_transport_enforcement.py` enumerates `scorer_registry`, selects every factory that declares an endpoint parameter by signature inspection, and asserts each one rejects a cleartext remote value. A new endpoint-accepting scorer factory therefore fails the build until it validates, rather than silently shipping unvalidated. The guard carries a non-vacuity floor so an empty registry cannot pass by examining nothing, and it cannot see a factory whose parameter is named differently — `adapters/scorers/agentevals.py` is covered by its own tests for that reason.
+**The Open/Closed guard.** [`tests/validation/test_transport_enforcement.py`](../../../tests/validation/test_transport_enforcement.py) enumerates `scorer_registry`, selects every factory that declares an endpoint parameter by signature inspection, and asserts each one rejects a cleartext remote value. A new endpoint-accepting scorer factory therefore fails the build until it validates, rather than silently shipping unvalidated. The guard carries a non-vacuity floor so an empty registry cannot pass by examining nothing, and it cannot see a factory whose parameter is named differently — [`adapters/scorers/agentevals.py`](../../../src/agent_evals/adapters/scorers/agentevals.py) is covered by its own tests for that reason.
 
-**Posture logging.** `adapters/platforms/transport_posture.py` records one `INFO` line per socket-opening platform-adapter construction, on the constructing adapter's own logger and naming that adapter in the message body, so an operator can confirm from a log scan that validation was in force. Both halves of that are load-bearing: `INFO` because a production log configuration typically discards `DEBUG`, and the platform name because a run that builds two adapters would otherwise emit records that differ only in the logger name, which many format strings drop. It is deliberately not called per scorer construction: a benchmark run builds dozens of scorers, and one record each would bury the statement worth reading.
+**Posture logging.** [`adapters/platforms/transport_posture.py`](../../../src/agent_evals/adapters/platforms/transport_posture.py) records one `INFO` line per socket-opening platform-adapter construction, on the constructing adapter's own logger and naming that adapter in the message body, so an operator can confirm from a log scan that validation was in force. Both halves of that are load-bearing: `INFO` because a production log configuration typically discards `DEBUG`, and the platform name because a run that builds two adapters would otherwise emit records that differ only in the logger name, which many format strings drop. It is deliberately not called per scorer construction: a benchmark run builds dozens of scorers, and one record each would bury the statement worth reading.
 
 ---
 
@@ -883,9 +884,9 @@ src/agent_evals/               # Package root (importable) - Composition Root
 **Dependency Rules (enforced by import-linter contracts in `.importlinter`):**
 - ✅ `adapters/` can import from `core/` (including `core/ports/`)
 - ❌ `core/` NEVER imports from `adapters/` (hex-layers contract)
-- ❌ Adapter families — `platforms/`, `scorers/`, `converters/`, `success_checkers/`, `preconditions/`, `benchmark_config_readers/` — are independent (`Adapter Family Independence` contract). Runtime composition happens at the `core`/`benchmark` layer, not via cross-family imports. All families are strictly peer-isolated with zero whitelist exceptions; success-check scorer construction lives at the composition root via `compile_check` (`_composition.py`), not as a direct import between adapter families. See the relevant principle sections above for the rationale; the import-linter config enforces this automatically for any new family added under `adapters/`.
+- ❌ Adapter families — `platforms/`, `scorers/`, `converters/`, `success_checkers/`, `preconditions/`, `benchmark_config_readers/` — are independent (`Adapter Family Independence` contract). Runtime composition happens at the composition root (`_composition.py`), not via cross-family imports. All families are strictly peer-isolated with zero whitelist exceptions; success-check scorer construction lives at the composition root via `compile_check` (`_composition.py`), not as a direct import between adapter families. See the relevant principle sections above for the rationale; the import-linter config enforces this automatically for any new family added under `adapters/`.
 - ✅ Composition Root (`__init__.py` + `_composition.py`) wires adapter registries to core at runtime — registries are passed by injection, not pulled from globals
-- ✅ `benchmark/` (application layer) imports through the package root and accepts `AdapterRegistry[T]` instances. It may import Protocol types from `core.ports` (per DIP — the application depends on abstractions, not concretions), but never from `core.runner`, `_composition`, or a specific adapter module (`Benchmark uses public surface only` contract; the simplified contract uses an explicit `ignore_imports` whitelist for the registry-default re-exports rather than `allow_indirect_imports`)
+- ✅ `benchmark/` (application layer) imports through the package root and accepts `AdapterRegistry[T]` instances. It may import Protocol types from `core.ports` (per DIP — the application depends on abstractions, not concretions), but never from `core.runner`, `_composition`, or a specific adapter module (`Benchmark may import only stable abstractions and the public API` contract, whose `ignore_imports` whitelist admits only the package root, `core.ports`, `core.checks`, `core.types`, `core.at_rest` and `benchmark/` itself)
 
 **Scorer Registry (`scorer_registry` in `core/_registries.py`):**
 
@@ -897,7 +898,7 @@ Stores parser classes, not scorer-bearing Protocol instances. Every built-in par
 
 **Benchmark Layer (`benchmark/`):**
 
-A thin application layer above adapters. `run_benchmark_async(yaml, agent=...)` parses a YAML file, then for each capability compiles its scenarios into a list of `(dataset, scorers)` groups (one per distinct scorer-set declared by the capability's scenarios via their `success:` blocks). Capabilities run sequentially; groups within a capability also run sequentially, preserving the user-visible "≤`n_parallel_runs` LLM calls in flight" cap. The runner makes one `run_eval_async` call per group and merges the per-group `EvalResult` objects via `_merge_eval_results` so each scorer's denominator counts only the scenarios that declared the matching success checker. The benchmark layer is async-only; scripts wrap the entry-point call in `asyncio.run(...)` (no `run_benchmark` sync wrapper exists).
+A thin application layer above adapters. `run_benchmark_async(yaml, agent=...)` parses a YAML file, then for each capability compiles its scenarios into a list of `(dataset, scorers)` groups (one per distinct scorer-set declared by the capability's scenarios via their `success:` blocks). Capabilities run sequentially; groups within a capability also run sequentially, preserving the user-visible "at most `n_parallel_runs` runs in flight" cap (the local platform's semaphore bounds examples, not LLM calls). The runner makes one `run_eval_async` call per group and merges the per-group `EvalResult` objects via `_merge_eval_results` so each scorer's denominator counts only the scenarios that declared the matching success checker. The benchmark layer is async-only; scripts wrap the entry-point call in `asyncio.run(...)` (no `run_benchmark` sync wrapper exists).
 
 The benchmark layer accepts `AdapterRegistry[T]` instances (one per family — scorer, success-checker, precondition, config-reader) as required keyword parameters. Production callers wire the defaults through `_composition.py`'s `_get_<family>_registry()` lazy-getter helpers; tests inject fresh instances directly. See "Adapter Registry Injection" below.
 
@@ -932,7 +933,7 @@ This separation enables swapping adapters without changing the fundamental evalu
 
 **Composition Root Pattern:**
 - Top-level `__init__.py` (delegating heavy wiring to `_composition.py`) serves as the Composition Root
-- `_composition.py` injects `platform_registry` into `core/runner.py`'s internal entry points and wires the 3 benchmark registries into `load_benchmark` from inside `run_benchmark_async`. Tests bypass the composition root via the `default_benchmark_registries` fixture.
+- `_composition.py` injects `platform_registry` into [`core/runner.py`](../../../src/agent_evals/core/runner.py)'s internal entry points and wires the 3 benchmark registries into `load_benchmark` from inside `run_benchmark_async`. Tests bypass the composition root via the `default_benchmark_registries` fixture.
 - Core never imports adapters directly — registries are injected as parameters
 - Enables strict dependency inversion (enforced by import-linter; see "Adapter Registry Injection" below)
 
@@ -945,9 +946,9 @@ Both adapter types live under `adapters/` with separate subfolders:
 
 This dual-adapter pattern follows strict hexagonal architecture with dependency inversion enforced by import-linter.
 
-**Note:** Adapters control execution strategy. Some may use utilities from `utils/orchestration.py`, others may delegate to platform SDKs. Implementation is adapter-specific.
+**Note:** Adapters control execution strategy. Some may use shared orchestration utilities, others may delegate to platform SDKs. Implementation is adapter-specific.
 
-**Extensibility:** The adapter architecture enables third-party extensions without core modifications. For details on custom platform and scorer integration, see [Adapter Architecture](../diagrams/adapter-architecture.md).
+**Extensibility:** The adapter architecture enables third-party extensions without core modifications. For details on custom platform and scorer integration, see [Adapter Architecture](../../diagrams/adapter-architecture.md).
 
 ---
 
@@ -985,4 +986,4 @@ This decision enables:
 3. **Type-Safe Scorers**: Scorers receive validated Score objects, not arbitrary dicts
 4. **Platform Portability**: Consistent serialization across all adapters
 
-**See [src/agent_evals/core/types.py](https://github.com/boozallen/agent-evals/blob/main/src/agent_evals/core/types.py) for implementation details.**
+**See [src/agent_evals/core/types.py](../../../src/agent_evals/core/types.py) for implementation details.**

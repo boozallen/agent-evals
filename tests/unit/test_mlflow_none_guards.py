@@ -35,7 +35,7 @@ def test_adapter_tolerates_none_in_optional_fields():
 
     # Build a Feedback with .feedback=None and an Expectation with .expectation=None.
     # These are the SDK-typed Optionals that historically crashed _convert_from_platform_result
-    # before the adapter added defensive guards (issue #153).
+    # before the adapter added defensive guards.
     feedback_none = Feedback(name="scorer-1", value=0.5, rationale=None)
     feedback_none.feedback = None
     expectation_none = Expectation(name="exp-1", value=0.5)

@@ -122,9 +122,9 @@ class TestLoadBenchmark:
 
 
 # ---------------------------------------------------------------------------
-# Multi-file composition (#177)
+# Multi-file composition
 #
-# These tests cover the load-time URI-resolution pass added by spec 021.
+# These tests cover the load-time URI-resolution pass added with the benchmark config reader.
 # Single-file YAML continues to parse byte-identically; the new path
 # only fires when a list-of-string entry uses a registered URI scheme.
 # ---------------------------------------------------------------------------

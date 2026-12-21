@@ -56,7 +56,7 @@ def _assert_canonical(config) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. Block-style — the canonical form documented in docs/benchmarks.md.
+# 1. Block-style — the canonical form.
 # ---------------------------------------------------------------------------
 
 
@@ -143,7 +143,7 @@ def test_mixed_block_calls_with_flow_args(
 # ---------------------------------------------------------------------------
 # 4. Quoting: bare ``on`` is YAML's boolean True (the "Norway problem");
 #    quoted ``"on"`` stays a string. State values that look like booleans
-#    must be quoted, which we tell users in docs/benchmarks.md.
+#    must be quoted, which the benchmark docs tell users.
 # ---------------------------------------------------------------------------
 
 
@@ -187,7 +187,7 @@ def test_unquoted_on_demonstrates_yaml_norway_trap(
     This test isn't asserting "the library handles this correctly"; it
     documents the YAML parser behavior. If this ever started failing
     (i.e., bare ``on`` started parsing as the string ``"on"``), we'd
-    have to rewrite the YAML quoting paragraph in docs/benchmarks.md.
+    have to rewrite the YAML quoting paragraph in the benchmark docs.
     """
     yaml_text = textwrap.dedent("""\
         benchmark: format-v1

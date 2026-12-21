@@ -10,8 +10,7 @@ construction; ``apply(target)`` performs the side effect.
 Unlike the success side, preconditions use a single Protocol (no
 spec/mechanism split). There is no composition behind the precondition
 side: each precondition shape (``state``, future ``cookies``,
-``db_seed``, ...) has a 1:1 relationship with its applier. See
-``docs/architecture.md`` for the rationale.
+``db_seed``, ...) has a 1:1 relationship with its applier.
 """
 
 from typing import Protocol, runtime_checkable

@@ -1,6 +1,6 @@
 [project]
 name = "agent-evals"
-version = "1.0.0"
+version = "2.0.1"
 license = "Apache-2.0"
 license-files = ["LICENSE*", "NOTICE*"]
 description = "Platform-agnostic agent evaluation framework for Agent Foundry"
@@ -10,19 +10,18 @@ requires-python = ">=3.14"
 dependencies = [
     "autoevals>=0.0.64",
     "agentevals>=0.0.9",
+    "langchain-core>=0.3.0",
     "pydantic>=2.0.0",
-    "mlflow>=3.6.0",
+    # 3.17.2: GHSA-26p8-2jq9-3vq9 (critical RCE), -m65p-9j7q-6w33, -wqmh-qccw-pqwf.
+    "mlflow>=3.17.2",
     "langfuse>=4.0.0",
     "pyyaml>=6.0",
-    "foundry-agent-core>=1.2.0",
+    "foundry-agent-core>=1.4.0",
 ]
 
 [project.optional-dependencies]
 braintrust = [
     "braintrust>=0.0.129",
-]
-langchain = [
-    "langchain-core>=0.3.0",
 ]
 strands = [
     "strands-agents>=1.0.0",
@@ -30,7 +29,7 @@ strands = [
 
 [dependency-groups]
 dev = [
-    "agent-evals[braintrust,langchain,strands]",
+    "agent-evals[braintrust,strands]",
     "autoevals[scipy]",
     "ruff>=0.9.9",
     "ty>=0.0.43",
@@ -107,8 +106,6 @@ line-ending = "auto"
 python-version = "3.14"
 # Project root paths for module resolution (first-party module imports)
 root = ["./src", "./tests"]
-# Auto-discover .venv in project root
-python = "./.venv"
 
 [tool.ty.src]
 # Exclude scratch / local experiment directories from type checking.
@@ -162,6 +159,7 @@ markers = [
     "unit: Unit tests (fast, no external dependencies)",
     "integration: Integration tests (may require external services)",
     "requires_braintrust: Tests requiring the braintrust optional extra",
+    "real_report_clock: Reads the time the report is really rendered instead of the one fixed instant",
 ]
 asyncio_mode = "auto"
 filterwarnings = [
@@ -204,12 +202,63 @@ sort_by_size = true
 # Verbose output
 verbose = false
 
+# Security floors for transitive dependencies, not direct dependencies of
+# this project. Constrain the resolver without adding direct dependencies
+# this project doesn't otherwise need.
+# - gitpython (via mlflow-skinny): 3.1.59 carries PYSEC-2026-3982, -3983,
+#   -3984, fixed in 3.1.60; 3.2.0 carries CVE-2026-114145, fixed in 3.2.1.
+# - cryptography (via mlflow): open Dependabot alert, fixed in 50.0.2.
+#   mlflow 3.15.x caps cryptography <50, so the mlflow floor must stay at
+#   3.16.1 or later.
+# - pyjwt, urllib3: open Dependabot alerts, fixed in 2.15.0 / 2.8.0.
+# - virtualenv (dev-only, via pre-commit): open Dependabot alerts, fixed in
+#   21.14.9; GHSA-cx6f-vjhg-g3cc, fixed in 21.14.13.
+# - filelock (dev-only, via virtualenv/python-discovery): GHSA-v4x8-3wr5-3wq8
+#   and ten other filelock advisories, fixed in 4.2.1; CVE-2026-144333 and
+#   29 other filelock advisories, fixed in 4.3.0.
+# - pyasn1 (via google-auth, from mlflow): GHSA-fm9c-5rcf-2q5p, -9m75-vc3g-4x39,
+#   -2qm8-x737-gmw5, -mm57-4v3p-rchx, fixed in 0.6.5.
+# - langgraph (via langchain/openevals, from agentevals): GHSA-3fx2-cqw9-xr3c,
+#   fixed in 1.2.14.
+# - langgraph-sdk (via langgraph, from langchain/openevals): CVE-2026-104873,
+#   fixed in 0.4.4.
+# - multidict (via aiohttp, from mlflow): CVE-2026-104874, fixed in 6.9.1.
+# - werkzeug (via flask/flask-cors, from mlflow): CVE-2026-102598, fixed in
+#   3.1.9.
+# - mcp (via strands-agents, from the strands extra): CVE-2026-59951,
+#   fixed in 1.30.0.
+# - mako (via alembic, from mlflow): CVE-2026-102991, fixed in 1.4.2.
+# - aiohttp (via mlflow): multiple CVEs (CVE-2026-111063 through -111750),
+#   fixed in 3.14.4.
+# - certifi: PYSEC-2026-4320 (compromised emSign intermediate CAs), fixed
+#   in 2026.10.19.
+# - pillow (via matplotlib): multiple CVEs including GHSA-8g5g-8vmr-9782
+#   (critical), fixed in 13.0.0.
+# - graphql-core (via graphene, from mlflow): CVE-2026-75507, -75508, fixed
+#   in 3.2.12.
+# - opentelemetry-api (via langfuse): CVE-2026-114603, fixed in 1.45.1;
+#   CVE-2026-126360, fixed in 1.45.2.
 [tool.uv]
-# Security floor for a transitive dependency (via mcp), not a direct
-# dependency of this project. 2.13.0 carries GHSA-ffc3-869f-jxw9
-# (critical): PEM-detection bypass lets a mutated public key skip the
-# HS/asymmetric confusion guard. Fixed in 2.14.0.
-constraint-dependencies = ["pyjwt>=2.14.0"]
+constraint-dependencies = [
+    "gitpython>=3.2.1",
+    "cryptography>=50.0.2",
+    "pyjwt>=2.15.0",
+    "urllib3>=2.8.0",
+    "virtualenv>=21.14.13",
+    "filelock>=4.3.0",
+    "pyasn1>=0.6.5",
+    "langgraph>=1.2.14",
+    "langgraph-sdk>=0.4.4",
+    "multidict>=6.9.1",
+    "werkzeug>=3.1.9",
+    "mcp>=1.30.0",
+    "mako>=1.4.2",
+    "aiohttp>=3.14.4",
+    "certifi>=2026.10.19",
+    "pillow>=13.0.0",
+    "graphql-core>=3.2.12",
+    "opentelemetry-api>=1.45.2",
+]
 
 [tool.uv.sources]
-foundry-agent-core = {url = "https://github.com/boozallen/foundry-agent-packages/releases/download/foundry-agent-core/v1.2.0/foundry_agent_core-1.2.0-py3-none-any.whl"}
+foundry-agent-core = {url = "https://github.com/boozallen/foundry-agent-packages/releases/download/foundry-agent-core/v1.4.0/foundry_agent_core-1.4.0-py3-none-any.whl"}

@@ -226,7 +226,8 @@ class TestNonMonotoneVerdict:
 
     No threshold can reproduce both of these, so this is the test that
     actually distinguishes 'report the scorer's verdict' from 'derive a
-    better threshold'. See proposal.md's scope note on AC 2.
+    better threshold': a verdict that is not a function of the value is in
+    scope, and the adapter reports it as the scorer gave it.
     """
 
     @pytest.mark.parametrize("run_adapter", _ADAPTERS)

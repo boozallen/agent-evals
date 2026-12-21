@@ -10,9 +10,8 @@ reader.
 Each registered reader handles exactly one scheme (``file``, future
 ``s3``, ``https``, ...). Readers are stateless; they bind no YAML
 payload, so concrete implementations are typically plain classes (no
-Pydantic). See ``docs/architecture.md`` "Benchmark Config Readers" for
-the design rationale (notably why this family has no cross-family edges
-— readers don't compose anything).
+Pydantic). This family has no cross-family edges: readers don't compose
+anything.
 """
 
 from typing import Protocol, runtime_checkable

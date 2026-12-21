@@ -113,7 +113,7 @@ class FakeMlflowSession(MlflowSessionPort):
                     # MLflow's real genai.evaluate is sync and drives an async
                     # predict_fn with its own asyncio.run on a worker thread.
                     # The adapter now offloads session.evaluate via
-                    # asyncio.to_thread (issue #239), so this fake also runs on
+                    # asyncio.to_thread, so this fake also runs on
                     # a worker thread with no running loop. A fresh event loop
                     # mirrors MLflow's per-prediction asyncio.run and works
                     # whether the caller reached us via the sync or async path.
