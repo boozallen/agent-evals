@@ -189,8 +189,29 @@ class TestPlatformSideSelection:
                 "user_id": "u-1",
                 "limit": 3,
                 "page_size": 50,
+                "metadata_keys": (),
             }
         ]
+
+    def test_metadata_keys_the_adapter_reads_are_named_in_the_query(self):
+        """Langfuse's v2 API truncates a metadata value unless its key is named.
+
+        A truncated value would make a filter comparison or an expected value
+        silently wrong, so every key the adapter reads reaches the client.
+        """
+        fake = FakeLangfuseClient(traces=_MIXED_PROJECT)
+        adapter = LangFusePlatform(client=fake)
+
+        adapter.pull_traces(
+            config={"source": "traces", "expected_metadata_key": "expected"},
+            filter="metadata.env = prod AND user_id = u-2 AND metadata.region = us",
+        )
+
+        assert fake.list_traces_calls[0]["metadata_keys"] == (
+            "expected",
+            "env",
+            "region",
+        )
 
     def test_raw_session_identifier_reaches_the_query(self):
         """Masking is an output-boundary control; a masked query matches nothing."""

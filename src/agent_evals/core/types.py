@@ -72,8 +72,9 @@ class Score(BaseModel):
         error: Failure message if the scorer could not produce a verdict
             (default: None). A score with ``error`` set carries no opinion
             about the output: its ``value`` and ``passed`` are placeholders,
-            not measurements, and aggregation excludes it rather than
-            averaging it in as genuine performance. This is what separates
+            not measurements; aggregation counts it as 0.0 and not passed,
+            and counts the example as failed, rather than averaging the
+            placeholder in as genuine performance. This is what separates
             "the scorer says 0.0" from "the scorer never ran".
         metadata: Additional scorer-specific information (default: {})
         reasoning: Human-readable explanation of the score (default: None)
@@ -361,9 +362,10 @@ class TaskResult(BaseModel):
           - `output` defaults to the last assistant message's text content.
 
         Any keyword arguments are merged into `context` alongside `outputs`.
-        This is where scorer-specific data goes: `final_state=` for
-        StateMatch, `reference_outputs=` for trajectory comparison, or
-        anything a custom scorer reads.
+        This is where scorer-specific data about the run goes: `final_state=`
+        for StateMatch, or anything a custom scorer reads from the result. The
+        reference trajectory for trajectory scorers belongs on
+        `ExpectedResult.context["reference_outputs"]`, not here.
 
         If you need a non-default `output`, use the `TaskResult(...)`
         constructor directly — there is deliberately no `output=`
@@ -473,16 +475,18 @@ class ExpectedResult(BaseModel):
 
     Examples:
         Simple output:
-        >>> return ExpectedResult(output="Paris")
+        >>> return ExpectedResult(expected="Paris")
 
         With trajectory context:
         >>> return ExpectedResult(
-        ...     output="Paris",
-        ...     context={"outputs": trajectory, "inputs": inputs}
+        ...     expected="Paris",
+        ...     context={"reference_outputs": trajectory}
         ... )
 
         Trajectory-only (no meaningful string output):
-        >>> return ExpectedResult(output="", context={"outputs": trajectory})
+        >>> return ExpectedResult(
+        ...     expected="", context={"reference_outputs": trajectory}
+        ... )
     """
 
     expected: str  # Required - use "" if scorer only needs context

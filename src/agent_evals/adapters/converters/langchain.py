@@ -6,21 +6,11 @@ Exposes a single function that converts LangChain's native message objects
 (HumanMessage, AIMessage, ToolMessage, etc.) into OpenAI-format message
 dicts. Callers then wrap the result in a TaskResult — typically via
 TaskResult.from_messages(...).
-
-Requires the `langchain` extra:
-    pip install "agent-evals[langchain]"
 """
 
 from typing import Any
 
-try:
-    from langchain_core.messages.utils import convert_to_openai_messages
-except ImportError as _err:  # pragma: no cover
-    raise ImportError(
-        "LangChain converter requires the 'langchain' extra. "
-        "Install with: pip install 'agent-evals[langchain]' "
-        "(or uv add 'agent-evals[langchain]')."
-    ) from _err
+from langchain_core.messages.utils import convert_to_openai_messages
 
 
 def langchain_to_openai(messages: Any) -> list[dict]:

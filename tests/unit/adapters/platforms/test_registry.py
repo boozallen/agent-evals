@@ -158,7 +158,7 @@ def test_get_propagates_import_hint_for_missing_optional_dep(monkeypatch):
 def test_platform_registry_lazy_package_set_by_family_init():
     """adapters/platforms/__init__.py must set _lazy_package on import.
 
-    Pins the data-driven hex-layers fix (spec 025): the registry's
+    Pins the data-driven hex-layers fix (adapter-registry relocation): the registry's
     optional-extras lazy trigger uses self._lazy_package, which the
     family __init__.py writes at family-init time. Without this write,
     optional adapters (mlflow, braintrust, langfuse) silently lose

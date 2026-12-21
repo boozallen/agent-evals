@@ -6,8 +6,7 @@ A drop-in substitute for ``_RealLangfuseClient`` (the production wrapper
 around the langfuse SDK). The adapter under test sees identical port
 semantics whether it has the real wrapper or this fake.
 
-Shape rationale: the wrapper-port pattern (see ``docs/architecture.md``
-"Adapter Testability Pattern") puts SDK-shape concerns inside the real
+Shape rationale: the wrapper-port pattern puts SDK-shape concerns inside the real
 wrapper, so the fake speaks the adapter's *domain* — flat methods that
 return scalars and ``DatasetItemRecord`` instances. Tests no longer
 mimic the SDK's nested ``client.api.trace.get(...)`` shape; they seed
@@ -25,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Sequence
 from typing import Any, cast
 
 from langfuse import Evaluation
@@ -155,6 +155,7 @@ class FakeLangfuseClient(LangfuseClientPort):
         user_id: str | None = None,
         limit: int | None = None,
         page_size: int = DEFAULT_TRACE_PAGE_SIZE,
+        metadata_keys: Sequence[str] = (),
     ) -> list[TraceRecord]:
         """Apply the seeded selection and return matching records, unpaginated.
 
@@ -177,6 +178,7 @@ class FakeLangfuseClient(LangfuseClientPort):
                 "user_id": user_id,
                 "limit": limit,
                 "page_size": page_size,
+                "metadata_keys": tuple(metadata_keys),
             }
         )
         matching = [

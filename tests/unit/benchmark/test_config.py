@@ -34,7 +34,7 @@ class TestScenarioSpec:
             ScenarioSpec.model_validate({"id": 1})  # missing name, prompt, success
 
     def test_old_tags_field_rejected(self):
-        """Pre-#162 YAML using `tags:` must fail loudly so users see the rename.
+        """Old YAML using `tags:` must fail loudly so users see the rename.
 
         Locks the deliberate decision to ship the rename without a transitional
         alias: `extra="forbid"` is what makes that decision safe to ship, so a
@@ -275,7 +275,7 @@ class TestBenchmarkConfig:
 
     @pytest.mark.parametrize("old_key", ["runs_per_test", "max_parallel_tests"])
     def test_old_execution_keys_rejected(self, old_key):
-        """Pre-#230 YAML using the old execution keys must fail loudly.
+        """Old YAML using the old execution keys must fail loudly.
 
         Locks the deliberate decision to ship the runs_per_test ->
         runs_per_scenario / max_parallel_tests -> n_parallel_runs rename
@@ -389,7 +389,7 @@ def test_scenario_validators_raise_without_registry_context():
 
 
 # ---------------------------------------------------------------------------
-# Typed PlatformConfig round-trip (spec 033)
+# Typed PlatformConfig round-trip
 #
 # Verifies that:
 # 1. load_benchmark produces a concrete PlatformConfig subclass on

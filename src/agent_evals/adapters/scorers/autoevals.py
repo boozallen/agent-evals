@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Autoevals scorer adapters.
 
-Convenience wrappers for 25+ autoevals scorers that conform to the agent-evals
+Convenience wrappers for 18 autoevals scorers that conform to the agent-evals
 Scorer Protocol. LLM-based scorers use native async I/O, while heuristic scorers
 remain sync for optimal performance.
 
@@ -43,10 +43,7 @@ Available Scorers:
 
 Note: RAG scorers (Faithfulness, AnswerCorrectness, etc.) are NOT included because
 they require OpenAI's function calling with tool_choice parameter, which is not
-supported by Ollama. See CONTRIBUTING.md for details.
-
-For detailed usage examples, see docs/scorers.md.
-See CONTRIBUTING.md for implementation patterns (if adding new wrappers).
+supported by Ollama.
 """
 
 import logging
@@ -300,8 +297,7 @@ def _create_autoevals_scorer(
             metadata = ae_result.metadata if ae_result.metadata is not None else {}
             metadata["_threshold"] = threshold
 
-            # Extract reasoning if available
-            reasoning = getattr(ae_result, "rationale", None)
+            reasoning = metadata.get("rationale")
 
             return Score(
                 name=scorer_name,
@@ -417,8 +413,7 @@ def _create_autoevals_async_scorer(
             metadata = ae_result.metadata if ae_result.metadata is not None else {}
             metadata["_threshold"] = threshold
 
-            # Extract reasoning if available
-            reasoning = getattr(ae_result, "rationale", None)
+            reasoning = metadata.get("rationale")
 
             return Score(
                 name=scorer_name,
@@ -2110,9 +2105,6 @@ def JSONDiff(  # noqa: N802
         ... )
         >>> # String value compared literally, not parsed as JSON
 
-    See Also:
-        docs/scorers.md for comprehensive examples showing default, semantic,
-        and preserve_strings approaches.
 
     Raises:
         Returns error Score if autoevals is not installed.

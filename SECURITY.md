@@ -4,8 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.0.x   | Yes                |
-| < 1.0   | No                 |
+| 2.0.x   | Yes                |
+| < 2.0   | No                 |
 
 Only the latest minor release receives security updates. We recommend always running the most recent version.
 

@@ -18,6 +18,7 @@ floats for the Braintrust SDK; threshold metadata flows through
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -306,7 +307,7 @@ class BraintrustPlatform:
         if getattr(task, "_bt_wrapped", False):
             return task
 
-        is_async_task = asyncio.iscoroutinefunction(task)
+        is_async_task = inspect.iscoroutinefunction(task)
 
         if is_async_task:
 
@@ -359,7 +360,7 @@ class BraintrustPlatform:
 
         for evaluator in evaluators:
             scorer_name = self._infer_scorer_name(evaluator)
-            is_async = asyncio.iscoroutinefunction(evaluator)
+            is_async = inspect.iscoroutinefunction(evaluator)
 
             # Create wrapper with proper closure capture
             def _make_wrapper(eval_fn, name, async_fn):

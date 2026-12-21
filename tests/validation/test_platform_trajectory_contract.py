@@ -14,7 +14,7 @@ braintrust, ``LANGFUSE_HOST`` for langfuse. The merge gate covers
 ``local`` unconditionally; a credentialed nightly job covers the
 other three.
 
-This file is the LSP guard for issue #212. If a future adapter author
+This file is the LSP guard for the platform trajectory contract. If a future adapter author
 forgets to populate ``trajectory`` on their EvalExample, the relevant
 gated test fires before merge.
 """

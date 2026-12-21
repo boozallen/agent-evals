@@ -17,7 +17,7 @@ Benchmarks here are **domain-specific evaluation suites**, not public yardsticks
 
 ## What benchmarks are NOT for
 
-If your agent is a plain prompt → text function and your correctness criterion is about the text itself (semantic similarity, factuality, string match, JSON validity), the benchmark feature is the wrong tool. Use `run_eval_async` directly — a simpler API without the capability/trajectory/state shape. See the [main README](https://github.com/boozallen/agent-evals/blob/main/README.md) for the `run_eval_async` quick start.
+If your agent is a plain prompt → text function and your correctness criterion is about the text itself (semantic similarity, factuality, string match, JSON validity), the benchmark feature is the wrong tool. Use `run_eval_async` directly — a simpler API without the capability/trajectory/state shape. See the [main README](../../../README.md) for the `run_eval_async` quick start.
 
 ## Designing the test set
 
@@ -135,7 +135,7 @@ Save as `benchmarks/agent.py`:
 from agent_evals import BaseAgent, TaskResult
 from agent_evals.adapters.converters.langchain import langchain_to_openai
 
-from my_project.agent import build_langgraph_agent, snapshot_world  # your code
+from my_project.agent import build_langgraph_agent, reset_world  # your code
 
 
 class HomeAgent(BaseAgent):
@@ -146,7 +146,10 @@ class HomeAgent(BaseAgent):
         # Expensive, once per benchmark run.
         self._agent = build_langgraph_agent()
 
-    async def run_case(self, prompt: str, **context) -> TaskResult:
+    async def run_case(self, prompt: str, preconditions=(), **context) -> TaskResult:
+        world = reset_world()                 # your code: a fresh default state
+        for applier in preconditions:         # scenario 3 seeds the kitchen light on
+            applier.apply(world)              # mutates the dict in place
         raw = await self._agent.ainvoke(
             {"messages": [{"role": "user", "content": prompt}]}
         )
@@ -154,7 +157,7 @@ class HomeAgent(BaseAgent):
         # in a TaskResult. See converters.md for the full list.
         return TaskResult.from_messages(
             langchain_to_openai(raw["messages"]),
-            final_state=snapshot_world(),
+            final_state=world,
         )
 
     async def teardown(self) -> None:
@@ -177,6 +180,7 @@ from agent import HomeAgent
 
 async def main():
     result = await run_benchmark_async("benchmarks/home-v1.yaml", agent=HomeAgent)
+    print()                                           # end the agent's line
     print(result.to_markdown())                       # show the report
     path = result.write_report("benchmarks/results")  # write a timestamped copy
     print(f"Report written to {path}")
@@ -186,7 +190,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`run_benchmark_async` runs the benchmark and returns the `BenchmarkResult` — no printing, no disk I/O. Call `result.write_report(dir)` to persist a timestamped Markdown copy, and `print(result.to_markdown())` to echo it. Bind the result to a variable if you need to add a CI gate or further analysis (see [Inspecting the result](#inspecting-the-result)).
+`run_benchmark_async` runs the benchmark and returns the `BenchmarkResult` — it prints nothing and writes no report (the platform adapter still records each eval run; the default `local` platform writes `metadata.json`, `results.jsonl` and `summary.json` under `./local_eval_results/experiments/`). Call `result.write_report(dir)` to persist a timestamped Markdown copy, and `print(result.to_markdown())` to echo it. Bind the result to a variable if you need to add a CI gate or further analysis (see Inspecting the result).
 
 ### 4. Run it
 
@@ -222,7 +226,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`run_benchmark_async` is pure (no I/O, no stdout). `result.write_report(dir)` is the disk sink. `BenchmarkResult.to_markdown()` is the renderer.
+`run_benchmark_async` writes no report and nothing to stdout; the platform adapter records the per-capability eval runs. `result.write_report(dir)` is the report's disk sink. `BenchmarkResult.to_markdown()` is the renderer.
 
 ---
 
@@ -285,7 +289,7 @@ platform:
 
 **Safe-by-default:** `n_parallel_runs=1` matches `EvalConfig.max_concurrent_tests=1` — the framework can't detect whether your agent mutates shared state, so serial is the safe assumption. Raise it when your agent is stateless *and* your LLM setup can tolerate the parallelism.
 
-**Per-group, not per-benchmark:** `n_parallel_runs` caps runs in flight *within one scorer-group*. Capabilities run sequentially, and groups within a capability also run sequentially (one `run_eval_async` call per group). The maximum LLM calls in flight at any moment therefore equals `n_parallel_runs` — it is **not** multiplied across groups or capabilities. If you set `n_parallel_runs: 5`, you will see at most 5 concurrent agent invocations regardless of how many groups your scenarios fan out into.
+**Per-group, not per-benchmark:** `n_parallel_runs` caps runs in flight *within one scorer-group*. Capabilities run sequentially, and groups within a capability also run sequentially (one `run_eval_async` call per group). The maximum runs (agent invocations) in flight at any moment therefore equals `n_parallel_runs` — it is **not** multiplied across groups or capabilities. If you set `n_parallel_runs: 5`, you will see at most 5 concurrent agent invocations regardless of how many groups your scenarios fan out into. LLM calls in flight can be higher: each run's scorers execute concurrently, so LLM-judge scorers add up to one call each per run, and the agent may make several calls per invocation. The `local` platform enforces the cap with a semaphore; `braintrust`, `mlflow` and `langfuse` accept the value but may not honor it exactly.
 
 ### `capabilities` (required, list)
 
@@ -425,22 +429,23 @@ A scenario can declare both `state:` and `tool_use:` — they are independent as
 
 Single-field success checkers (like `state`) take their payload directly — the checker *is* its dict. Multi-field success checkers (like `tool_use`, which has `calls` plus optional `match_calls` and `match_args`) wrap their payload in a mapping so the additional fields have somewhere to live.
 
-> **Vocabulary note.** The YAML key `tool_use:` and the parser class `ToolUseCheckParser` use Anthropic-native vocabulary; the OpenAI message-format field on each tool-call dict (`tool_calls` inside `reference_outputs:`) and the bound scorer (`ToolCallExactMatch`) use OpenAI-native vocabulary. The seam is intentional — see the parser class docstring or `docs/architecture.md` "Success-Check DTOs at the Composition Root" for why.
+> **Vocabulary note.** The YAML key `tool_use:` and the parser class `ToolUseCheckParser` use Anthropic-native vocabulary; the OpenAI message-format field on each tool-call dict (`tool_calls` inside `reference_outputs:`) and the bound scorer (`ToolCallExactMatch`) use OpenAI-native vocabulary. The seam is intentional — see the parser class docstring or [Success-Check DTOs at the Composition Root](architecture.md#6-success-check-dtos-at-the-composition-root) in Architecture for why.
 
 #### Adding a new success checker
 
-If neither `state` nor `tool_use` matches your assertion shape, add a new check type. The pattern is: **DTO in `core/` + parser in `adapters/success_checkers/` + one `case` arm in `_composition.compile_check`**. The canonical rationale is in `docs/architecture.md` "Success-Check DTOs at the Composition Root".
+If neither `state` nor `tool_use` matches your assertion shape, add a new check type. The pattern is: **DTO in `core/` + parser in `adapters/success_checkers/` + one `case` arm in `_composition.compile_check`**. The canonical rationale is in that same Architecture section.
 
-**Step 1 — Declare a frozen dataclass in `core/checks.py`** (alongside `StateCheck` and `ToolUseCheck`):
+**Step 1 — Declare a frozen dataclass in [`core/checks.py`](../../../src/agent_evals/core/checks.py)** (alongside `StateCheck` and `ToolUseCheck`):
 
 ```python
 # core/checks.py
 from dataclasses import dataclass
 from typing import Any
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ToolArgSubsetCheck:
-    """Assert each actual tool call's args is a subset of a reference dict."""
+    """Assert the single call to ``name`` passes only args allowed by ``args``."""
+    name: str
     args: dict[str, Any]
 ```
 
@@ -460,25 +465,25 @@ case ToolArgSubsetCheck():
     expected_context = {
         "reference_outputs": [
             {"role": "assistant",
-             "tool_calls": [{"name": "*", "args": spec.args}]}
+             "tool_calls": [{"name": spec.name, "args": spec.args}]}
         ]
     }
     return CompiledCheck(scorer=scorer, expected_context=expected_context, scorer_config={})
 ```
 
-`assert_never` exhaustiveness at the end of `compile_check` means forgetting this step is a type-check failure, not a silent runtime bug.
+`assert_never` exhaustiveness at the end of `compile_check` means forgetting this step is a type-check failure, not a silent runtime bug. Tool names are compared literally by every `ToolCall*` scorer; there is no wildcard name, so the check names the tool it expects.
 
 **Step 4 — Write a Pydantic parser in `adapters/success_checkers/tool_arg_subset.py`**:
 
 ```python
 from typing import Any
-from pydantic import RootModel
+from pydantic import BaseModel, ConfigDict, Field
 from agent_evals.core._registries import success_checker_registry
 from agent_evals.core.checks import ToolArgSubsetCheck
 
 
 @success_checker_registry.register("tool_arg_subset")
-class ToolArgSubsetParser(RootModel[dict[str, Any]]):
+class ToolArgSubsetParser(BaseModel):
     """YAML parser for ``tool_arg_subset:`` success blocks.
 
     Validates the payload and produces a ``ToolArgSubsetCheck`` DTO.
@@ -486,13 +491,18 @@ class ToolArgSubsetParser(RootModel[dict[str, Any]]):
     not here — this class is pure YAML-validation infrastructure.
     """
 
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
     def to_spec(self) -> ToolArgSubsetCheck:
-        return ToolArgSubsetCheck(args=self.root)
+        return ToolArgSubsetCheck(name=self.name, args=self.args)
 
 __all__ = ["ToolArgSubsetParser"]
 ```
 
-**Step 5 — Add an eager import + `__all__` entry in `adapters/success_checkers/__init__.py`**:
+**Step 5 — Add an eager import + `__all__` entry in [`adapters/success_checkers/__init__.py`](../../../src/agent_evals/adapters/success_checkers/__init__.py)**:
 
 ```python
 from agent_evals.adapters.success_checkers.tool_arg_subset import ToolArgSubsetParser
@@ -505,10 +515,11 @@ Register before `run_benchmark_async` is called — typically at module-import t
 ```yaml
 success:
   tool_arg_subset:
-    args: { room: kitchen }
+    name: set_light
+    args: { room: kitchen, state: "on" }
 ```
 
-**Testing the new type:** add a parametric case to `tests/unit/test_compile_check.py` covering the new `compile_check` dispatch, and parser-side validation tests in `tests/unit/adapters/success_checkers/test_tool_arg_subset.py`.
+**Testing the new type:** add a parametric case to [`tests/unit/test_compile_check.py`](../../../tests/unit/test_compile_check.py) covering the new `compile_check` dispatch, and parser-side validation tests in `tests/unit/adapters/success_checkers/test_tool_arg_subset.py`.
 
 **Why this works:** the DTO is consumer-facing data; the parser is YAML-validation infrastructure; the composition root is the only place that knows both. `assert_never` exhaustiveness in `compile_check` ensures forgetting step 3 fails type-checking, not runtime. All adapter families remain peer-isolated — parsers don't import scorers, so there is no cross-family edge to reason about.
 
@@ -574,7 +585,7 @@ precondition:
     values: { session: abc123 }
 ```
 
-When you add a second applier shape that needs a different surface from the agent's state dict, `run_case` will need to dispatch on `type(applier)` to pick the right surface — see `docs/architecture.md` section 7 for the deferred design tradeoff, the rationale for the one-Protocol shape, and the two ways forward.
+When you add a second applier shape that needs a different surface from the agent's state dict, `run_case` will need to dispatch on `type(applier)` to pick the right surface — see [Per-Scenario Preconditions](architecture.md#7-per-scenario-preconditions) in Architecture for the deferred design tradeoff, the rationale for the one-Protocol shape, and the two ways forward.
 
 ---
 
@@ -599,8 +610,8 @@ class MyAgent(BaseAgent):
         # Runs once per case. Must return a TaskResult. Populate
         # context["outputs"] for trajectory scorers and context["final_state"]
         # for StateMatch -- most framework users do this in one line via a
-        # converter. Accept `**context` for forward compatibility; the
-        # runner may pass per-case metadata in future releases.
+        # converter. The runner passes `preconditions=` for scenarios that
+        # declare them; keep `**context` for forward compatibility.
         ...
 
     async def teardown(self) -> None:
@@ -615,11 +626,11 @@ class MyAgent(BaseAgent):
 - `teardown` is awaited in a `finally` block, even if `setup` raised partway or `run_case` raised mid-loop.
 - `run_case` is called once per case (sequentially or concurrently per the YAML's `n_parallel_runs`).
 
-**About `**context`:** the runner passes no context kwargs today; the slot exists so future per-case metadata (e.g., `run_index` when multi-run variance measurement lands) can be delivered without a signature change. Include `**context` in your subclass signature even if you don't read from it — copy-paste the blessed pattern and you're forward-compatible.
+**About `**context`:** today the runner passes one per-case kwarg, `preconditions` (the appliers for the scenario's `precondition:` block; see Preconditions below). Accept it explicitly when your scenarios declare preconditions, and keep `**context` in the signature so future per-case kwargs (e.g., `run_index` when multi-run variance measurement lands) do not break it.
 
 ### Using a framework? Skip the hand-written shim
 
-If you're on LangChain / LangGraph, Strands, mink-sdk, or holding OpenAI-format messages already, pair a framework [normalizer](converters.md) with `TaskResult.from_messages(...)` inside `run_case` instead of hand-writing the trajectory conversion:
+If you're on LangChain / LangGraph, Strands, mink-sdk, or holding OpenAI-format messages already, pair a framework normalizer with `TaskResult.from_messages(...)` inside `run_case` instead of hand-writing the trajectory conversion:
 
 ```python
 from agent_evals import BaseAgent, TaskResult
@@ -633,13 +644,16 @@ class HomeAgent(BaseAgent):
     async def setup(self) -> None:
         self._agent = build_langgraph_agent()
 
-    async def run_case(self, prompt: str, **context) -> TaskResult:
+    async def run_case(self, prompt: str, preconditions=(), **context) -> TaskResult:
+        world = reset_world()
+        for applier in preconditions:
+            applier.apply(world)
         raw = await self._agent.ainvoke(
             {"messages": [{"role": "user", "content": prompt}]}
         )
         return TaskResult.from_messages(
             langchain_to_openai(raw["messages"]),
-            final_state=snapshot_world(),
+            final_state=world,
         )
 ```
 
@@ -710,7 +724,7 @@ async def run_case(self, prompt: str, **context) -> TaskResult:
     )
 ```
 
-**4. Pure black-box text** — if your remote agent returns only text, you can only use text-based scorers (`LLMRubric`, string match, latency/cost checks). Structured scorers like `StateMatch` cannot apply without structured data:
+**4. Pure black-box text** — if your remote agent returns only text, you can only use text-based scorers (`Factuality`, `ClosedQA`, string match, latency/cost checks). Structured scorers like `StateMatch` cannot apply without structured data:
 
 ```python
 async def run_case(self, prompt: str, **context) -> TaskResult:
@@ -737,15 +751,17 @@ class BenchmarkResult:
     def aggregate_pass_rates: dict[str, float] # macro-avg by scorer name
 ```
 
-Aggregation is **macro-average across capabilities** — each capability contributes equally regardless of how many tests it contains. If you need a micro-average (weighted by test count), compute it yourself from `eval_results`:
+Aggregation is **macro-average across capabilities** — each capability contributes equally regardless of how many tests it contains, and a capability that never ran a given scorer is skipped for that scorer rather than counted as 0.0. If you need a micro-average for one scorer (weighted by the number of examples that scorer actually ran on), compute it from the per-example scores, skipping examples that do not carry it:
 
 ```python
-totals = sum(er.summary["total_examples"] for er in result.eval_results.values())
-weighted = sum(
-    er.pass_rates["StateMatch"] * er.summary["total_examples"]
+scorer = "StateMatch"
+scored = [
+    ex.scores[scorer]
     for er in result.eval_results.values()
-)
-micro_avg = weighted / totals
+    for ex in er.examples
+    if scorer in ex.scores
+]
+micro_avg = sum(1.0 for s in scored if s.passed) / len(scored) if scored else float("nan")
 ```
 
 Per-capability `EvalResult` objects retain every `EvalExample` with its scores, output, and metadata — drill into `result.eval_results["lights"].examples` for row-level detail.

@@ -1,6 +1,11 @@
 # Copyright 2026 Booz Allen Hamilton Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""Wrapper-level tests for ``_RealLangfuseClient.list_traces`` pagination.
+"""Wrapper-level tests for ``_RealLangfuseClient.list_traces`` pagination on the v1 trace API.
+
+The stub SDK here is a self-hosted Langfuse v3: it answers the v2
+Observations API with 404, so the wrapper lists through the v1 trace API
+(``client.api.trace.list``). The v2 listing is covered in
+``tests/unit/test_langfuse_client_v2_observations.py``.
 
 These drive the production wrapper against a **stub SDK**, not against
 ``FakeLangfuseClient``. That is deliberate and load-bearing: the fake
@@ -22,7 +27,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from langfuse.api import Traces, TraceWithDetails
+from langfuse.api import NotFoundError, Traces, TraceWithDetails
 from langfuse.api.utils.pagination.types.meta_response import MetaResponse
 
 from agent_evals.adapters.platforms.langfuse_client import (
@@ -97,9 +102,15 @@ def _client(pages: dict[int, list[TraceWithDetails]], total_items: int | None = 
         total_items = sum(len(p) for p in pages.values())
     stub_api = _StubTraceApi(pages, total_items)
 
+    class _NoV2Observations:
+        def get_many(self, **_: Any) -> Any:
+            raise NotFoundError(body={"message": "Not Found"})
+
     class _StubSdk:
         def __init__(self) -> None:
-            self.api = type("_Api", (), {"trace": stub_api})()
+            self.api = type(
+                "_Api", (), {"trace": stub_api, "observations": _NoV2Observations()}
+            )()
 
     return _RealLangfuseClient(_StubSdk()), stub_api
 

@@ -74,8 +74,6 @@ class BenchmarkResult(BaseModel):
         Returns a self-contained Markdown string suitable for printing, writing
         to disk, or pasting into a PR / Slack. Includes score, per-dimension
         rollups, failing tests with reasoning, and per-capability task tables.
-
-        See `docs/benchmarks.md` for sample output and customization guidance.
         """
         from agent_evals.benchmark.report import build_markdown_report
 
@@ -93,8 +91,6 @@ class BenchmarkResult(BaseModel):
         `results_dir` if missing; default filename is
         `{YYYY-MM-DD_HH-MM-SS}_{benchmark}.md` (pass `filename` to override,
         useful for deterministic tests or custom naming). Performs no printing.
-
-        See `docs/benchmarks.md` for the end-to-end run/report flow.
         """
         from agent_evals.benchmark.artifacts import _write_report
 

@@ -1,4 +1,4 @@
-![Status: Available](https://img.shields.io/badge/status-available-brightgreen)
+![Status: Available](https://img.shields.io/badge/status-available-blue)
 
 # Foundry Agent Evals
 
@@ -37,10 +37,10 @@ uv add --dev "agent-evals @ git+https://github.com/boozallen/agent-evals"
 Or pinned to a specific release:
 
 ```bash
-uv add --dev "agent-evals @ git+https://github.com/boozallen/agent-evals@v1.0.0"
+uv add --dev "agent-evals @ git+https://github.com/boozallen/agent-evals@v2.0.1"
 ```
 
-**Optional extras**: `braintrust`, `langchain`, and `strands` — each pulls in that framework's SDK so the corresponding adapter or converter can be used.
+**Optional extras**: `braintrust` and `strands` — each pulls in that framework's SDK so the corresponding adapter or converter can be used. The LangChain converter needs no extra: `langchain-core` is a required dependency.
 
 ```bash
 uv add --dev "agent-evals[braintrust] @ git+https://github.com/boozallen/agent-evals"
@@ -53,11 +53,16 @@ uv add --dev "agent-evals[strands] @ git+https://github.com/boozallen/agent-eval
 
 Both quickstarts below use the same example home automation agent — a Strands home-automation assistant with three tools (set lights, lock doors, read state) and an in-memory home state. We define it once here, then drive it two different ways: as an eval (regression test for one failure mode) and as a benchmark (capability scoreboard across scenarios).
 
-**Prereq:** This example uses [Ollama](https://ollama.ai) running `gpt-oss:20b` and the Strands Agent SDK.
+**Prereq:** This example uses [Ollama](https://ollama.ai) running `llama3.1:8b`, as the example agent's model
+and as the eval quickstart's judge (it returns its grade and its reasons as the tool call autoevals'
+`Factuality` asks for), and the Strands Agent SDK. The judge demonstrates the evaluation wiring: a small
+local judge grades inconsistently from run to run, and sometimes answers in prose instead of the tool call,
+which the report shows as the adapter's error text, so calibrate its verdicts against your own cases
+before using them as a regression gate.
 
 ```bash
 # Pull model
-ollama pull gpt-oss:20b
+ollama pull llama3.1:8b
 # Install Strands dependencies
 uv add --dev 'agent-evals[strands]'
 uv add 'strands-agents[openai]'
@@ -99,7 +104,7 @@ class HomeAgent(BaseAgent):
         # to recreate per scenario goes here.
         self._model = OpenAIModel(
             client_args={"base_url": "http://localhost:11434/v1", "api_key": "not-needed"},
-            model_id="gpt-oss:20b",
+            model_id="llama3.1:8b",
             params={"temperature": 0},
         )
 
@@ -166,11 +171,18 @@ Prerequisites for this example:
 uv add openai
 ```
 
-Local platform runs encrypt eval and benchmark artifacts at rest. Set
-`FOUNDRY_EVALS_ENCRYPTION_KEY` (64-character hex string, 32 bytes) before the
-first `run_eval` / `run_benchmark` call:
+Local platform runs write eval and benchmark artifacts as plain JSON by
+default. To encrypt them at rest with AES-256-GCM, set
+`FOUNDRY_EVALS_ENABLE_ENCRYPTION=true` and `FOUNDRY_EVALS_ENCRYPTION_KEY`
+(64-character hex string, 32 bytes) before the first `run_eval` /
+`run_benchmark_async` call. Setting the key without the flag raises `ValueError`.
+
+macOS, Linux and WSL:
 
 ```bash
+# Turn encryption on
+export FOUNDRY_EVALS_ENABLE_ENCRYPTION=true
+
 # Generate a key
 uv run python -c "import os; print(os.urandom(32).hex())"
 
@@ -178,10 +190,31 @@ uv run python -c "import os; print(os.urandom(32).hex())"
 export FOUNDRY_EVALS_ENCRYPTION_KEY="<your-64-char-hex-key>"
 ```
 
-Or as a one-liner:
+Windows PowerShell:
+
+```powershell
+# Turn encryption on
+$env:FOUNDRY_EVALS_ENABLE_ENCRYPTION = "true"
+
+# Generate a key
+uv run python -c "import os; print(os.urandom(32).hex())"
+
+# Set it for this shell
+$env:FOUNDRY_EVALS_ENCRYPTION_KEY = "<your-64-char-hex-key>"
+```
+
+Or as a one-liner, in macOS, Linux and WSL:
 
 ```bash
+export FOUNDRY_EVALS_ENABLE_ENCRYPTION=true
 export FOUNDRY_EVALS_ENCRYPTION_KEY="$(uv run python -c 'import os; print(os.urandom(32).hex())')"
+```
+
+Windows PowerShell:
+
+```powershell
+$env:FOUNDRY_EVALS_ENABLE_ENCRYPTION = "true"
+$env:FOUNDRY_EVALS_ENCRYPTION_KEY = (uv run python -c "import os; print(os.urandom(32).hex())")
 ```
 
 You also need your own agent module (`home_agent` below). Replace it with your agent's import.
@@ -236,7 +269,7 @@ async def main() -> None:
             # we don't need here.)
             task=agent.run_case,
             dataset=test_cases,
-            scorers=[Factuality(client=_judge, model="gpt-oss:20b")],
+            scorers=[Factuality(client=_judge, model="llama3.1:8b")],
         )
     finally:
         await agent.teardown()
@@ -250,13 +283,16 @@ async def main() -> None:
         print(f"  Input:    {ex.input}")
         print(f"  Output:   {ex.output}")
         print(f"  Expected: {ex.expected}")
+        print(f"  Reasoning: {score.reasoning}")
+        print(f"  Metadata:  {score.metadata}")
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run it from your project root (with `FOUNDRY_EVALS_ENCRYPTION_KEY` still set in
+Run it from your project root (if you turned encryption on, keep
+`FOUNDRY_EVALS_ENABLE_ENCRYPTION` and `FOUNDRY_EVALS_ENCRYPTION_KEY` set in
 this shell):
 
 ```bash
@@ -273,16 +309,22 @@ Case 1: 1.00 [PASS]
   Input:    Which rooms have lights on?
   Output:   All lights are currently off.
   Expected: None of the rooms have lights on.
+  Reasoning: The submitted answer says every light is off, which is the expert answer.
+  Metadata:  {'choice': 'C', 'rationale': 'The submitted answer says every light is off, which is the expert answer.', '_threshold': 0.7}
 
 Case 2: 0.60 [FAIL]
   Input:    Is the house secure?
   Output:   The front and back doors are currently unlocked, so the house is not secure.
   Expected: No, neither of the doors are locked.
+  Reasoning: The submitted answer is a superset of the expert answer and fully consistent with it.
+  Metadata:  {'choice': 'B', 'rationale': 'The submitted answer is a superset of the expert answer and fully consistent with it.', '_threshold': 0.7}
 
 Case 3: 0.60 [FAIL]
   Input:    Is it dark in here?
   Output:   All lights are off, so it is dark.
   Expected: Yes, all of the lights are turned off.
+  Reasoning: The submitted answer is a superset of the expert answer and fully consistent with it.
+  Metadata:  {'choice': 'B', 'rationale': 'The submitted answer is a superset of the expert answer and fully consistent with it.', '_threshold': 0.7}
 ```
 
 **What just happened:** each case follows the same path:
@@ -417,6 +459,7 @@ from home_agent import HomeAgent
 
 async def main():
     result = await run_benchmark_async("benchmarks/home-config.yaml", agent=HomeAgent)
+    print()                                            # end the agent's line
     print(result.to_markdown())                        # display the report
     path = result.write_report("benchmarks/results")   # save a local copy
     print(f"Report written to {path}")
@@ -441,8 +484,8 @@ your-project/
     └── run.py
 ```
 
-Run it from your project root (same `FOUNDRY_EVALS_ENCRYPTION_KEY` as the eval
-quickstart — local benchmarks encrypt artifacts too):
+Run it from your project root (same encryption settings as the eval
+quickstart — local benchmarks follow them too):
 
 ```bash
 uv run python -m benchmarks.run
@@ -539,8 +582,9 @@ Most teams end up doing both.
 ## Local Development & Verification
 
 Contributors run lint, type checks, and tests locally before opening a pull
-request. Everything resolves from public PyPI — no additional registry access
-is required.
+request. Every dependency resolves from public PyPI except `foundry-agent-core`,
+which is pinned to its public release wheel in `pyproject.toml`
+(`[tool.uv.sources]`).
 
 ```bash
 # One-time setup: install all dependencies and the pre-commit hooks
@@ -553,7 +597,7 @@ just check
 The individual steps, if you want to run them separately:
 
 ```bash
-just lint          # ruff check
+just lint          # ruff check + bandit
 just format        # ruff format --check
 just type-check    # ty
 just lint-imports  # import-linter layer contracts
@@ -564,7 +608,7 @@ Coverage is always on, and its gate is a whole-tree number — pass `--no-cov` t
 any run narrower than the whole tree. The `just test-integration` and
 `just test-validation` recipes already handle this for you.
 
-Pre-commit runs the same checks on staged files:
+Pre-commit runs ruff on the staged files, and ty, import-linter, vulture and the unit-test tier over the whole tree (not bandit or the integration and validation tiers):
 
 ```bash
 uv run pre-commit run --all-files
@@ -578,11 +622,25 @@ Build the wheel and verify it installs outside the source tree:
 uv build
 ```
 
+macOS, Linux and WSL:
+
 ```bash
 uv venv /tmp/ae-verify --python 3.14
 uv pip install --python /tmp/ae-verify/bin/python \
-  dist/agent_evals-*.whl
+  dist/agent_evals-*.whl \
+  https://github.com/boozallen/foundry-agent-packages/releases/download/foundry-agent-core/v1.4.0/foundry_agent_core-1.4.0-py3-none-any.whl
 /tmp/ae-verify/bin/python -c \
+  "import agent_evals; print(agent_evals.__version__)"
+```
+
+Windows PowerShell:
+
+```powershell
+uv venv "$env:TEMP\ae-verify" --python 3.14
+uv pip install --python "$env:TEMP\ae-verify\Scripts\python.exe" `
+  (Get-ChildItem dist\agent_evals-*.whl | ForEach-Object { $_.FullName }) `
+  https://github.com/boozallen/foundry-agent-packages/releases/download/foundry-agent-core/v1.4.0/foundry_agent_core-1.4.0-py3-none-any.whl
+& "$env:TEMP\ae-verify\Scripts\python.exe" -c `
   "import agent_evals; print(agent_evals.__version__)"
 ```
 
@@ -590,6 +648,7 @@ uv pip install --python /tmp/ae-verify/bin/python \
 
 ## Next steps
 
+- [Smoke Test](docs/smoke-test.md) — ordered local gate
 - [Benchmarks](docs/foundry/guides/benchmarks.md) — documentation on agent benchmarks
 - [Platforms](docs/foundry/guides/platforms.md) — configure an observability platform (Braintrust, MLflow, LangFuse) to track experiments over time
 - [Scorers](docs/foundry/guides/scorers.md) — grade text answers, semantic similarity, valid JSON, factuality, or judge tone and quality with an LLM

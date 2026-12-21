@@ -1,6 +1,6 @@
 # Copyright 2026 Booz Allen Hamilton Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""End-to-end integration tests for multi-file benchmark composition (#177).
+"""End-to-end integration tests for multi-file benchmark composition.
 
 Runs the same agent against (a) the legacy single-file home_lights.yaml
 and (b) an equivalent parent + per-capability multi-file decomposition,
@@ -74,7 +74,7 @@ async def test_multi_file_matches_single_file():
 
 @pytest.mark.asyncio
 async def test_single_file_benchmark_unchanged():
-    """Regression: existing single-file fixtures run identically to before #177.
+    """Regression: existing single-file fixtures run identically to before multi-file composition.
 
     The resolution pass added in commit 5 must not affect benchmarks
     that don't use URI references. Asserts the headline metrics from

@@ -224,7 +224,7 @@ class MLflowPlatform:
     def _get_session(self) -> MlflowSessionPort:
         """Return cached session, lazy-creating a _RealMlflowSession on first call.
 
-        Unlike PR #202's Langfuse seam (which wraps a real ``get_client()``
+        Unlike the Langfuse seam (which wraps a real ``get_client()``
         SDK call here), MLflow has no client-level constructor that can
         fail at this point — actual SDK errors surface from the first
         ``configure()`` call when ``mlflow.set_tracking_uri()`` runs. So
@@ -367,7 +367,7 @@ class MLflowPlatform:
         # that only works when there is NO running loop. Running it inline on
         # our event-loop thread (aevaluate is async) makes MLflow's asyncio.run
         # nest and raise "Detected a running event loop". to_thread escapes the
-        # loop so both sync and async user tasks work (issue #239).
+        # loop so both sync and async user tasks work.
         platform_result: EvaluationResult = await asyncio.to_thread(
             session.evaluate,
             data=mlflow_dataset,
@@ -524,7 +524,7 @@ class MLflowPlatform:
             # alone does not: a factory-built scorer is a closure literally
             # named ``scorer``, so every one of them collapses onto one key.
             scorer_name = infer_scorer_name(evaluator)
-            is_async = asyncio.iscoroutinefunction(evaluator)
+            is_async = inspect.iscoroutinefunction(evaluator)
 
             def make_wrapper(original_scorer, name, async_scorer):
                 def mlflow_scorer_wrapper(outputs=None, inputs=None, expectations=None):

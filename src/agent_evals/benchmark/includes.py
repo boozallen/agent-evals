@@ -21,8 +21,7 @@ candidates are returned in canonical form so cycle detection and the
 read-once memo key on one spelling per target.
 
 These functions are internal to ``benchmark/`` — not part of the
-public API. See ``docs/architecture.md`` "Benchmark Config Readers"
-for the design rationale.
+public API.
 """
 
 from __future__ import annotations

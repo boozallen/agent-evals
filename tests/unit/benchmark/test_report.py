@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Unit tests for BenchmarkResult.to_markdown() reporter."""
 
+import pytest
+
 
 def _fake_eval_result(
     total: int,
@@ -599,6 +601,15 @@ class TestDeterministicOutput:
 
 
 class TestGeneratedTimestamp:
+    def test_every_other_test_renders_the_report_at_one_instant(self):
+        import datetime
+
+        from agent_evals.benchmark import report
+
+        assert report.datetime is not datetime.datetime
+        assert report.datetime.now(datetime.UTC) == report.datetime.now(datetime.UTC)
+
+    @pytest.mark.real_report_clock
     def test_timestamp_is_utc_and_labeled(self):
         """The Generated line must be UTC and say so."""
         import re
